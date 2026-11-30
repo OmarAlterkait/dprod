@@ -489,7 +489,10 @@ class Campaign:
         e = {"task_id": t["task_id"], "attempt": attempt,
              "first_job": t["first_job"], "last_job": t["last_job"],
              "name": L.task_name(s["name"], t["first_job"], t["last_job"]),
-             "seeds": {"task": L.derive_seed(seed, s["name"], t["task_id"], *keys)},
+             # stage: the same for every task of the stage, for event-keyed
+             # randomness that must not depend on how jobs are grouped into tasks
+             "seeds": {"task": L.derive_seed(seed, s["name"], t["task_id"], *keys),
+                       "stage": L.derive_seed(seed, s["name"], *keys)},
              "inputs": [], "input_dirs": [], "expected_events": None}
         if not s["parent"]:
             e["seeds"]["geant4"] = L.derive_seed(seed, "geant4", t["first_job"], *keys)

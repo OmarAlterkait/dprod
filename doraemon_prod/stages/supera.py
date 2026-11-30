@@ -212,7 +212,7 @@ def run_merged(a, exe, roles, files, extra):
 
 def run_format3(a, exe, split, extra):
     """Step and mctruth files of all the jobs, with the task's sensor, hits and
-    presupera files: one run, one label file."""
+    step_deposit files: one run, one label file."""
     by_job = {}
     for role, paths in split.items():
         for p in paths:
@@ -225,7 +225,7 @@ def run_format3(a, exe, split, extra):
         if set(d) != {"step", "mctruth"} or d["step"][1] != d["mctruth"][1]:
             raise IdReadError("job %d: step and mctruth files do not match" % job)
     jobs = sorted(by_job)
-    roles = ("hits", "presupera", "sensor")
+    roles = ("hits", "step_deposit", "sensor")
     files = index_jaxtpc(a.jaxtpc, roles)
     out = os.path.join(a.outdir, "supera_%s_j%0*d-%0*d.h5" % (
         a.readout, JOB_DIGITS, jobs[0], JOB_DIGITS, jobs[-1]))
@@ -233,7 +233,7 @@ def run_format3(a, exe, split, extra):
                  "io.input_path=%s" % hydra_list([by_job[j]["mctruth"][0] for j in jobs]),
                  "reader.jaxtpc_seg_path=%s" % hydra_list([by_job[j]["step"][0] for j in jobs]),
                  "io.output_path=%s" % out, "io.layout=label"]
-    key = {"hits": "reader.jaxtpc_inst_path", "presupera": "reader.jaxtpc_presupera_path",
+    key = {"hits": "reader.jaxtpc_inst_path", "step_deposit": "reader.jaxtpc_step_deposit_path",
            "sensor": "reader.jaxtpc_sensor_path"}
     for r in roles:
         if r == "sensor" and a.readout == "wire":

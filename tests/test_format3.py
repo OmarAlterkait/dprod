@@ -38,7 +38,7 @@ def edepsim(job, role, n=2):
     return p
 
 
-for role in ("sensor", "hits", "presupera"):
+for role in ("sensor", "hits", "step_deposit"):
     os.makedirs(os.path.join(ROOT, "jax", role))
     with h5py.File(os.path.join(ROOT, "jax", role, "x.h5"), "w") as f:
         f.create_group("config").attrs["format_version"] = 3
@@ -71,7 +71,7 @@ for readout in ("wire", "pixel"):
     assert "io.layout=label" in cmd
     assert "io.input_path=" + supera.hydra_list([files[0], files[2]]) in cmd, cmd
     assert "reader.jaxtpc_seg_path=" + supera.hydra_list([files[1], files[3]]) in cmd, cmd
-    assert "reader.jaxtpc_presupera_path=" + os.path.join(ROOT, "jax", "presupera", "x.h5") in cmd, cmd
+    assert "reader.jaxtpc_step_deposit_path=" + os.path.join(ROOT, "jax", "step_deposit", "x.h5") in cmd, cmd
     assert ("jaxtpc_sensor_path" in cmd) == (readout == "pixel")
     with h5py.File(out, "r") as f:
         assert f["events/job_id"][:].tolist() == [4, 4, 5, 5]
@@ -85,3 +85,18 @@ print("OK: pysupera command for step/mctruth inputs")
 events, particles = extract_edepsim(files[0])
 assert particles["E"].tolist() == [3, 3] and particles["x"].tolist() == [3, 3], particles
 print("OK: summary from an mctruth file")
+
+# stage 1: the ids on each entry of a step/mctruth file
+from doraemon_prod import identity  # noqa: E402
+p = edepsim(7, "step", n=3)
+with h5py.File(p, "a") as f:
+    for i in range(3):
+        f.create_group("entry_%06d" % i)
+m = {"identity": {"events_per_job": 200, "origin_campaign": "c"}, "campaign": "c",
+     "stage": "edepsim", "stage_config": {}}
+task = {"task_id": 7, "attempt": 1, "first_job": 7, "last_job": 7}
+assert identity.write(p, m, task, "step", [(7, 0), (7, 1), (7, 2)], order="file")
+with h5py.File(p, "r") as f:
+    assert [int(f["entry_%06d" % i].attrs["event_id"]) for i in range(3)] == [1400, 1401, 1402]
+    assert int(f["entry_000002"].attrs["job_event"]) == 2
+print("OK: entry ids in step/mctruth files")

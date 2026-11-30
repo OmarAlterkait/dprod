@@ -249,6 +249,8 @@ def template_vars(m, task, work, outdir):
         input_dirs=" ".join(shlex.quote(p) for p in task["input_dirs"]),
         n_inputs=len(task["inputs"]),
     )
+    if "stage" in task["seeds"]:
+        fmt["stage_seed"] = task["seeds"]["stage"]
     for anc, paths in (task.get("extra_inputs") or {}).items():
         fmt["inputs_" + anc] = " ".join(shlex.quote(p) for p in paths)
     for k, v in (m["stage_config"].get("vars") or {}).items():
