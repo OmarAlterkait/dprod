@@ -313,8 +313,8 @@ Other options:
 Output, organized per stage for inspection:
 ```
 <outdir>/
-  1_edepsim/        edepsim_j000000-000000.h5, logs/ (macro + yaml as executed, edep-sim log), slurm.log
-  2A_jaxtpc_wire/   sensor/ step/ hits/ ..., logs/, slurm.log
+  1_edepsim/        edepsim_j000000-000000_{step,mctruth}.h5, logs/ (macro + yaml as executed, edep-sim log), slurm.log
+  2A_jaxtpc_wire/   sensor/ step_deposit/ hits/ ..., logs/, slurm.log
   3A_supera_wire/   supera_wire_j000000-000000.h5, logs/, slurm.log
   2B_jaxtpc_pixel/  ...
   3B_supera_pixel/  ...
@@ -530,7 +530,7 @@ Downstream stages (JAXTPC, and later pysupera) get `<campaign>_<stage>_summary.h
 | start_time, duration_s, node, slurm_job_id | when/where it ran |
 | max_rss_mb, avg_rss_mb | peak / time-averaged CPU RAM |
 | n_gpus, gpu_util_pct, gpu_mem_used_mb, gpu_mem_max_mb, gpu_mem_total_mb | time-averaged GPU utilization and memory, peak memory, card memory (NaN if not a GPU job) |
-| seed | the task seed passed as `{seed}` |
+| seed | the task seed passed as `{seed}` (`{stage_seed}`, the same for every task of a stage, is not recorded here) |
 | n_issues | rows in the outputs' `issues/` groups (see below); -1 if no output had one |
 
 `dprod merge-summary [stage,...]` writes every stage by default.
@@ -623,7 +623,7 @@ and `reset-stage` of the source refuse while it is inherited.
 
 JAXTPC (`run_batch.py --merge-output NAME`) and pysupera (a list as
 `io.input_path`) can write one output for all of a task's inputs, so a task
-merging 5 stage-1 jobs leaves one sensor/step/hits set and one pysupera file
+merging 5 stage-1 jobs leaves one sensor/step_deposit/hits set and one pysupera file
 instead of five. In a campaign config:
 
 ```yaml
@@ -634,7 +634,7 @@ instead of five. In a campaign config:
       --outdir {outdir} --dataset sim_wire --merge-output {stage}_j{first_job:06d}-{last_job:06d}
     outputs: "*/*.h5"               # merged files: no run_*/ subdirectories
     provenance:
-      roles: [sensor, hits]         # hits files are a deliverable: give them provenance too
+      roles: [sensor, hits, step_deposit]   # deliverables: give them provenance too
   supera_wire:
     command: >-
       python3 -m doraemon_prod.stages.supera --readout wire --merged
@@ -662,7 +662,7 @@ the output was made from, so a file carries the whole chain back to the generato
     j000003-000003/       task block (the job range the task processed):
                             @task_id @attempt @first_job @last_job @host @slurm_job_id
                             @created @image @command @dprod_version
-      seeds/              @task @geant4 @generator
+      seeds/              @task @stage @geant4 @generator
       files/              geometry, macro, generator_config [text, as executed]
                           (@<name>.path, @<name>.sha256 on files/)
       config/             generator_config as a dictionary
@@ -676,7 +676,7 @@ the output was made from, so a file carries the whole chain back to the generato
   jaxtpc_wire/            stage block
     stage_config/
     j000002-000003/       task block: files/ + config/ detector_config, production_config;
-                          software/JAXTPC; inputs = its edep-sim files; seeds/@task
+                          software/JAXTPC; inputs = its edep-sim files; seeds/@task @stage
   supera_wire/ ...        (stage 3, appended the same way)
   _blobs/<sha256>         the texts; files/<name> are hard links, so identical texts are stored once
 ```
@@ -697,7 +697,7 @@ the output was made from, so a file carries the whole chain back to the generato
   executed* (with the per-job seeds and run id), and the edep-sim binary. Source checkouts
   come from the stage's `provenance.software` (`{edepsim_dir}`, `{dlpgen_dir}` in the site config).
 * **Downstream stages** list what to record in the campaign config. For JAXTPC it goes into the sensor files
-  only (`step/`, `hits/` get none):
+  only (`step_deposit/`, `hits/` get none):
 
   ```yaml
   vars:                                    # shared by command and provenance
@@ -764,7 +764,7 @@ JAXTPC measure that pool, not actual use, unless `XLA_PYTHON_CLIENT_PREALLOCATE=
   stage 1 must hold exactly events `0..N-1` of its job; downstream files must stay within the task's job range and have no duplicates.
 * **Every output role must hold exactly the task's input events.** The controller gives each task the
   `(job, event)` set of its inputs; after the command, the worker compares every role's events (e.g. JAXTPC
-  sensor, step, hits) with it. An event missing from a role fails the task: the message lists the missing
+  sensor, step_deposit, hits) with it. An event missing from a role fails the task: the message lists the missing
   events and quotes the stage log's lines that mention skipping (JAXTPC's `[SKIP ...]`), and nothing is
   registered. Without this, JAXTPC skipping an event it cannot simulate (a handled `RuntimeError`, exit 0)
   would look done, and pysupera, which needs every `entry_NNNNNN`, would fail later.

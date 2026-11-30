@@ -18,7 +18,8 @@ stages:
     profile: cpu
     n_jobs: 5000                  # x 200 events = 1,000,000 events
     events_per_job: 200
-    input_dir: configs/edepsim    # relative to the repo; copied into the campaign dir
+    input_dir: configs/edepsim_steptruth   # relative to the repo; copied into the campaign dir
+    # (its macro sets /edep/db/set/stepTruth: a step and an mctruth file per job)
     geometry: BigLArCube.gdml
     macro: biglarbox.mac          # seed and run-id commands are replaced per job
     generator_config: mpvmpr.yaml # its SEED is replaced per job
@@ -33,11 +34,12 @@ stages:
 
   # ---- stage 2A/2B: JAXTPC detector simulation ---------------------------------
   # One task processes `merge` consecutive stage-1 jobs in a single process
-  # (amortizes JIT compilation); --merge-output: one sensor/step/hits set per
+  # (amortizes JIT compilation); --merge-output: one sensor/step_deposit/hits set per
   # task, each entry carrying job_id / job_event / event_id of its input event.
   jaxtpc_wire:
     alias: 2A
     parent: edepsim
+    input_roles: [step]
     merge: 5
     image: stage23
     profile: gpu
@@ -47,19 +49,19 @@ stages:
       --config {detector_config}
       --production-config {production_config}
       --outdir {outdir} --dataset sim_wire --merge-output {stage}_j{first_job:06d}-{last_job:06d}
-      --production-version {campaign} --seed {seed}
-      --workers 12 --read-workers 4 --codec blosc-lz4
+      --production-version {campaign} --seed {stage_seed} --group-size 5 --gap-threshold 3
+      --threshold-adc 1 --hits-threshold 10 --workers 12 --read-workers 4 --codec blosc-lz4
     vars:
       detector_config: "{jaxtpc_dir}/config/cubic_wireplane_config.yaml"
       production_config: "{jaxtpc_dir}/config/production_cubic_wireplane_doraemon_300micro.yaml"
     provenance:                   # embedded in the sensor and hits files
-      roles: [sensor, hits]
+      roles: [sensor, hits, step_deposit]
       files:
         detector_config: "{detector_config}"
         production_config: "{production_config}"
       software:
         JAXTPC: "{jaxtpc_dir}"
-    outputs: "*/*.h5"             # sensor/, step/, hits/ -> file roles
+    outputs: "*/*.h5"             # sensor/, step_deposit/, hits/ -> file roles
     check_imports: [h5py, hdf5plugin, jax]   # `dprod check` imports these inside the image
     id_reader: jaxtpc
     max_concurrent: 5
@@ -69,6 +71,7 @@ stages:
   jaxtpc_pixel:
     alias: 2B
     parent: edepsim
+    input_roles: [step]
     merge: 5
     image: stage23
     profile: gpu
@@ -78,13 +81,13 @@ stages:
       --config {detector_config}
       --production-config {production_config}
       --outdir {outdir} --dataset sim_pixel --merge-output {stage}_j{first_job:06d}-{last_job:06d}
-      --production-version {campaign} --seed {seed}
-      --workers 12 --read-workers 4 --codec blosc-lz4
+      --production-version {campaign} --seed {stage_seed} --group-size 5 --gap-threshold 3
+      --threshold-adc 20 --hits-threshold 10 --workers 12 --read-workers 4 --codec blosc-lz4
     vars:
       detector_config: "{jaxtpc_dir}/config/cubic_pixel_config.yaml"
       production_config: "{jaxtpc_dir}/config/production_cubic_pixel_doraemon_300micro.yaml"
     provenance:                   # embedded in the sensor and hits files
-      roles: [sensor, hits]
+      roles: [sensor, hits, step_deposit]
       files:
         detector_config: "{detector_config}"
         production_config: "{production_config}"
