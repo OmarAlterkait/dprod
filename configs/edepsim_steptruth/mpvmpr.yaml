@@ -11,7 +11,7 @@ Generator1:
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
   ZRange: [-2160, 2160] #mm
-  TRange: [0,1310000] # 2160mm / Vd=1.648mm/us = 1310us, +/-150us buffer in ns
+  TRange: [0,1600] # main interactions within 1.6 us (ns); the rain (Generator4) spans the drift window
   AddParent: True
   Particles:
     -
@@ -49,7 +49,7 @@ Generator2:
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
   ZRange: [-2160, 2160] #mm
-  TRange: [0,1310000] # 2160mm / Vd=1.648mm/us = 1310us, +/-150us buffer in ns
+  TRange: [0,1600] # main interactions within 1.6 us (ns); the rain (Generator4) spans the drift window
   AddParent: True
   Particles:
     -
@@ -88,7 +88,7 @@ Generator3:
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
   ZRange: [-2160, 2160] #mm
-  TRange: [0,1310000] # 2160mm / Vd=1.648mm/us = 1310us, +/-150us buffer in ns
+  TRange: [0,1600] # main interactions within 1.6 us (ns); the rain (Generator4) spans the drift window
   AddParent: True
   Particles:
     -
