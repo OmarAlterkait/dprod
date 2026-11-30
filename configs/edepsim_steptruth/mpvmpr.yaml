@@ -11,7 +11,7 @@ Generator1:
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
   ZRange: [-2160, 2160] #mm
-  TRange: [0,1600] # main interactions within 1.6 us (ns); the rain (Generator4) spans the drift window
+  TRange: [0,1600] # 2160mm / Vd=1.648mm/us = 1310us, +/-150us buffer in ns
   AddParent: True
   Particles:
     -
@@ -49,7 +49,7 @@ Generator2:
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
   ZRange: [-2160, 2160] #mm
-  TRange: [0,1600] # main interactions within 1.6 us (ns); the rain (Generator4) spans the drift window
+  TRange: [0,1600] # 2160mm / Vd=1.648mm/us = 1310us, +/-150us buffer in ns
   AddParent: True
   Particles:
     -
@@ -88,7 +88,7 @@ Generator3:
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
   ZRange: [-2160, 2160] #mm
-  TRange: [0,1600] # main interactions within 1.6 us (ns); the rain (Generator4) spans the drift window
+  TRange: [0,1600] # 2160mm / Vd=1.648mm/us = 1310us, +/-150us buffer in ns
   AddParent: True
   Particles:
     -
@@ -115,7 +115,7 @@ Generator3:
 
 
 Generator4:
-  NumEvent: [4,16]
+  NumEvent: [4,20]
   NumParticle: [1,1]
   XRange: [-2160, 2160] #mm
   YRange: [-2160, 2160] #mm
@@ -129,7 +129,7 @@ Generator4:
       NumRange: [0,12]
       KERange:  [0.01,1.2]
       UseMom:   True
-      Weight:   2
+      Weight:   6
 
 
     -
@@ -151,5 +151,5 @@ Generator4:
       NumRange: [0,12]
       KERange:  [0.2,0.65]
       UseMom:   True
-      Weight:   1
+      Weight:   2
 
