@@ -50,7 +50,7 @@ stages:
       --production-config {production_config}
       --outdir {outdir} --dataset sim_wire --merge-output {stage}_j{first_job:06d}-{last_job:06d}
       --production-version {campaign} --seed {stage_seed} --group-size 5 --gap-threshold 3
-      --threshold-adc 1 --hits-threshold 10 --workers 12 --read-workers 4 --codec blosc-lz4
+      --threshold-adc 1 --hits-threshold 10 --workers 12 --read-workers 4 --codec blosc-zstd
     vars:
       detector_config: "{jaxtpc_dir}/config/cubic_wireplane_config.yaml"
       production_config: "{jaxtpc_dir}/config/production_cubic_wireplane_doraemon_300micro.yaml"
@@ -82,7 +82,7 @@ stages:
       --production-config {production_config}
       --outdir {outdir} --dataset sim_pixel --merge-output {stage}_j{first_job:06d}-{last_job:06d}
       --production-version {campaign} --seed {stage_seed} --group-size 5 --gap-threshold 3
-      --threshold-adc 20 --hits-threshold 10 --workers 12 --read-workers 4 --codec blosc-lz4
+      --threshold-adc 20 --hits-threshold 10 --workers 12 --read-workers 4 --codec blosc-zstd
     vars:
       detector_config: "{jaxtpc_dir}/config/cubic_pixel_config.yaml"
       production_config: "{jaxtpc_dir}/config/production_cubic_pixel_doraemon_300micro.yaml"
