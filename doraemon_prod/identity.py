@@ -82,6 +82,12 @@ def write(path, m, task, role, pairs, order="sorted"):
         ev.create_dataset("job_id", data=job)
         ev.create_dataset("job_event", data=jev)
         ev.create_dataset("event_id", data=job * epj + jev)
+        if order == "file":
+            # files with one group per event (step, mctruth): the ids on each entry too
+            for i, (j, e) in enumerate(pairs):
+                k = "entry_%06d" % i
+                if k in f:
+                    f[k].attrs.update(dict(job_id=j, job_event=e, event_id=j * epj + e))
     return True
 
 
