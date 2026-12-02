@@ -28,7 +28,7 @@ stages:
     # that runs (and the one recorded in provenance), not whatever else is importable
     pythonpath: ["{pysupera_dir}"]
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout wire --merged
+      python3 -m doraemon_prod.stages.supera --readout wire
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir}
       -- {supera_args}
     vars:
@@ -58,7 +58,7 @@ stages:
     # that runs (and the one recorded in provenance), not whatever else is importable
     pythonpath: ["{pysupera_dir}"]
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout pixel --merged
+      python3 -m doraemon_prod.stages.supera --readout pixel
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir}
       -- {supera_args}
     vars:

@@ -608,12 +608,11 @@ mctruth files. In a campaign config:
       roles: [sensor, hits, step_deposit]   # deliverables: give them provenance too
   supera_wire:
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout wire --merged
+      python3 -m doraemon_prod.stages.supera --readout wire
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir} -- {supera_args}
 ```
 
-`doraemon_prod.stages.supera` runs pysupera once for the task (`--merged` names
-that, the only mode) and checks the ids pysupera copied against the edep-sim
+`doraemon_prod.stages.supera` runs pysupera once for the task and checks the ids pysupera copied against the edep-sim
 inputs. `tests/campaign_chain_test.yaml` is a complete example, run by
 `tests/run_chain_test.sh`.
 
@@ -790,7 +789,7 @@ tests/run_chain_test.sh /tmp/dprod_chain    # on the host; ~30 min, mostly JAXTP
 ```
 
 runs the **real** chain: 4 edep-sim jobs, JAXTPC wire and pixel with
-`--merge-output` (one task each), and pysupera with `--merged`, using the
+`--merge-output` (one task each), and pysupera once per task, using the
 checkouts named by `jaxtpc_dir` and `pysupera_dir` in `configs/sites/local.yaml`.
 `tests/check_identity.py` then checks that every file has `/dprod` and that each
 event has the same `event_id` in every stage and file.

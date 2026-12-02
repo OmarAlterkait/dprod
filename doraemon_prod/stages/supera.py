@@ -1,6 +1,6 @@
 """Stage 3 driver: run pysupera on a task's inputs, and check the event ids.
 
-    python3 -m doraemon_prod.stages.supera --readout wire [--merged] \\
+    python3 -m doraemon_prod.stages.supera --readout wire \\
         --edepsim <edep-sim step + mctruth files> --jaxtpc <JAXTPC task dirs> \\
         --outdir <dir> [-- extra run_pysupera overrides, e.g. distance_threshold=5.0]
 
@@ -14,8 +14,7 @@ One run_pysupera for all the task's jobs, one output supera_<readout>_jFIRST-LAS
 pysupera copies each event's identity (events/job_id, job_event, event_id) from
 the edep-sim files' /dprod/events; the driver checks it against the inputs.
 JAXTPC files are paired with jobs through their entries' ids (see
-idreaders.read_jaxtpc). --merged names this (the only) mode; campaign configs
-pass it.
+idreaders.read_jaxtpc).
 """
 
 import argparse
@@ -95,8 +94,6 @@ def main(argv=None):
     ap.add_argument("--edepsim", nargs="+", required=True, help="edep-sim files")
     ap.add_argument("--jaxtpc", nargs="+", required=True, help="JAXTPC task output dirs")
     ap.add_argument("--outdir", required=True)
-    ap.add_argument("--merged", action="store_true",
-                    help="one pysupera run and output for all inputs (the only mode)")
     ap.add_argument("--exe", default=None,
                     help="pysupera command (default: run_pysupera if on PATH, "
                          "else 'python3 -m pysupera._run')")

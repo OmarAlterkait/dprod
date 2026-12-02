@@ -4,7 +4,7 @@
 #   step and mctruth file;
 #   JAXTPC --merge-output writes one sensor/hits/step_deposit set per task, each
 #   entry carrying job_id / job_event / event_id copied from its input;
-#   pysupera (doraemon_prod.stages.supera --merged) writes one output per task with
+#   pysupera (doraemon_prod.stages.supera) writes one output per task with
 #   events/job_id, job_event, event_id copied from the edep-sim inputs.
 campaign: chaintest_doraemon_v0.0
 seed: 4242
@@ -92,7 +92,7 @@ stages:
     input_roles: [hits]
     pythonpath: ["{pysupera_dir}"]
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout wire --merged
+      python3 -m doraemon_prod.stages.supera --readout wire
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir}
       -- {supera_args}
     vars:
@@ -112,7 +112,7 @@ stages:
     input_roles: [hits]
     pythonpath: ["{pysupera_dir}"]
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout pixel --merged
+      python3 -m doraemon_prod.stages.supera --readout pixel
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir}
       -- {supera_args}
     vars:
