@@ -5,14 +5,14 @@
 # touches it. Only the stages below are run here.
 #
 #   dprod init configs/campaigns/example_derived_supera.yaml
-campaign: test_doraemon_2026_v0.1_supera2
+campaign: doraemon_2026_1M_lartpc_supera2
 description: >
-  Stage 3A/3B re-run with an updated pysupera on the stage-2 output of test_doraemon_2026_v0.1.
-seed: 20260924
+  Stage 3A/3B re-run with an updated pysupera on the stage-2 output of doraemon_2026_1M_lartpc.
+seed: 20261020
 max_attempts: 3
 
 inherit:
-  campaign: test_doraemon_2026_v0.1     # must exist at the same site
+  campaign: doraemon_2026_1M_lartpc     # must exist at the same site
   stages: [jaxtpc_wire, jaxtpc_pixel]   # their ancestors (edepsim) come along
 
 stages:
@@ -28,7 +28,7 @@ stages:
     # that runs (and the one recorded in provenance), not whatever else is importable
     pythonpath: ["{pysupera_dir}"]
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout wire
+      python3 -m doraemon_prod.stages.supera --readout wire --merged
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir}
       -- {supera_args}
     vars:
@@ -58,7 +58,7 @@ stages:
     # that runs (and the one recorded in provenance), not whatever else is importable
     pythonpath: ["{pysupera_dir}"]
     command: >-
-      python3 -m doraemon_prod.stages.supera --readout pixel
+      python3 -m doraemon_prod.stages.supera --readout pixel --merged
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir}
       -- {supera_args}
     vars:

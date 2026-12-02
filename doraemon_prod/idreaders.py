@@ -4,13 +4,8 @@ Each reader takes (path, rel_path, options) and returns {job_id: [event_id, ...]
 It must raise IdReadError if the ids cannot be determined unambiguously: a file
 whose events cannot be traced back to (job id, event id) is a failed output.
 
-Register new formats (e.g. pysupera output) in READERS.
+Register new formats in READERS.
 """
-
-import os
-import re
-
-from .layout import parse_job_range
 
 
 class IdReadError(Exception):
@@ -51,101 +46,39 @@ def read_event_table(path, rel_path, options):
     return _collect(zip(table[jf], table[ef]))
 
 
-_RUN_DIR_RE = re.compile(r"(?:^|/)run_(\d+)(?:/|$)")
-
-
 def read_jaxtpc(path, rel_path, options):
-    """JAXTPC sensor/step/hits files.
+    """JAXTPC sensor/hits/step_deposit files (format 3, JAXTPC's production/entries.py).
 
-    Format 2 (entry_NNNNNN groups, JAXTPC's production/entries.py): every entry
-    names its event -- job_id/job_event copied from the dprod input, or else
-    the job from its input file's name (config/source_files[source_index]) and
-    the event from its event_id. One file may hold several jobs (--merge-output).
-    Format 1 below.
+    One entry_NNNNNN group per event, each naming its event with the job_id and
+    job_event JAXTPC copied from the edep-sim step file's /dprod. One file may
+    hold several jobs (--merge-output).
     """
-    with _h5().File(path, "r") as f:
-        entries = [k for k in f.keys() if k.startswith("entry_")]
-        if entries:
-            return _collect(_jaxtpc_entry_ids(f, entries, rel_path))
-    return _read_jaxtpc_v1(path, rel_path, options)
-
-
-def _jaxtpc_entry_ids(f, entries, rel_path):
-    cfg = f.get("config")
-    srcs = []
-    if cfg is not None and "source_files" in cfg:
-        srcs = [x.decode() if isinstance(x, bytes) else str(x) for x in cfg["source_files"][()]]
-    jobs = {}
-    for k in entries:
-        a = f[k].attrs
-        if "job_id" in a and "job_event" in a:
-            yield int(a["job_id"]), int(a["job_event"])
-            continue
-        si = int(a.get("source_index", 0))
-        if si not in jobs:
-            rng = parse_job_range(os.path.basename(srcs[si])) if si < len(srcs) else None
-            if not rng or rng[0] != rng[1]:
-                raise IdReadError("%s: %s has no job_id and its input %s does not name one job"
-                                  % (rel_path, k, srcs[si] if si < len(srcs) else "(unknown)"))
-            jobs[si] = rng[0]
-        if "event_id" not in a:
-            raise IdReadError("%s: %s has no event_id attribute" % (rel_path, k))
-        yield jobs[si], int(a["event_id"])
-
-
-def _read_jaxtpc_v1(path, rel_path, options):
-    """JAXTPC format 1: one group per event (event_NNN, attr event_id).
-
-    The job id is taken from, in order of preference and cross-checked:
-      1. the `source_file` attribute of the `config` group (our edep-sim file
-         name encodes the job range, e.g. edepsim_j000123-000123.h5)
-      2. the run_<id> directory JAXTPC writes the file into
-    Note: JAXTPC run_batch.py (--edepsim-ids) treats a run_id of 0 as unset and
-    writes job 0 into run_unknown/, so (1) is required for job 0.
-    """
-    event_prefix = options.get("event_prefix", "event_")
-    job_from_source = job_from_dir = None
-    event_ids = []
     with _h5().File(path, "r") as f:
         cfg = f.get("config")
-        src = cfg.attrs.get("source_file") if cfg is not None else None
-        if src is not None:
-            if isinstance(src, bytes):
-                src = src.decode()
-            rng = parse_job_range(os.path.basename(str(src)))
-            if rng:
-                if rng[0] != rng[1]:
-                    raise IdReadError("%s: source %s spans several jobs" % (rel_path, src))
-                job_from_source = rng[0]
-        for key, grp in f.items():
-            if not key.startswith(event_prefix):
+        fmt = cfg.attrs.get("format_version") if cfg is not None else None
+        if fmt is None or int(fmt) != 3:
+            raise IdReadError("%s: JAXTPC format_version %s, expected 3" % (rel_path, fmt))
+        pairs = []
+        for k in f.keys():
+            if not k.startswith("entry_"):
                 continue
-            if "event_id" not in grp.attrs:
-                raise IdReadError("%s: %s has no event_id attribute" % (rel_path, key))
-            event_ids.append(int(grp.attrs["event_id"]))
-    m = _RUN_DIR_RE.search(rel_path)
-    if m:
-        job_from_dir = int(m.group(1))
-    if job_from_source is not None and job_from_dir is not None and job_from_source != job_from_dir:
-        raise IdReadError("%s: job id mismatch (source_file says %d, run dir says %d)" % (
-            rel_path, job_from_source, job_from_dir))
-    job = job_from_source if job_from_source is not None else job_from_dir
-    if job is None:
-        raise IdReadError("%s: cannot determine job id" % rel_path)
-    return _collect((job, e) for e in event_ids)
+            a = f[k].attrs
+            if "job_id" not in a or "job_event" not in a:
+                raise IdReadError("%s: %s has no job_id/job_event (input without /dprod?)"
+                                  % (rel_path, k))
+            pairs.append((int(a["job_id"]), int(a["job_event"])))
+    return _collect(pairs)
 
 
 def read_pysupera(path, rel_path, options):
-    """pysupera output: events/job_id + events/job_event (pysupera 4.1 copies them,
-    with the campaign-unique events/event_id, from the dprod input), or, as
-    tagged by older doraemon_prod.stages.supera, events/job_id + events/event_id
-    (the event's number within its job)."""
+    """pysupera output: events/job_id + events/job_event, copied by pysupera (4.1+)
+    with the campaign-unique events/event_id from the dprod input."""
     with _h5().File(path, "r") as f:
-        if "events/job_id" not in f or "events/event_id" not in f:
-            raise IdReadError("%s: no events/job_id + events/event_id (not tagged)" % rel_path)
+        if "events/job_id" not in f or "events/job_event" not in f:
+            raise IdReadError("%s: no events/job_id + events/job_event" % rel_path)
         n = int(f["n_events"][()]) if "n_events" in f else None
         jobs = f["events/job_id"][:]
-        evs = f["events/job_event"][:] if "events/job_event" in f else f["events/event_id"][:]
+        evs = f["events/job_event"][:]
     if n is not None and not len(jobs) == len(evs) == n:
         raise IdReadError("%s: id arrays do not match n_events=%d" % (rel_path, n))
     return _collect(zip(jobs, evs))
@@ -186,7 +119,6 @@ def describe_issues(rel_path, issues):
 
 READERS = {
     "edepsim": read_event_table,
-    "event_table": read_event_table,
     "jaxtpc": read_jaxtpc,
     "pysupera": read_pysupera,
 }

@@ -4,10 +4,9 @@
 
 * every .h5 under data/ has /dprod naming this campaign, its stage and task;
   /dprod/events: event_id == job_id * events_per_job + job_event, unique per file
-* edep-sim files (stage 1, or stage-1 files of the origin campaign re-labelled
-  by stages.link_edepsim): /dprod/events is in the file's event order
-  (= event/geant4 rows); link files link everything but /dprod, /provenance
-* JAXTPC files (entry_NNNNNN): every entry carries job_id/job_event/event_id
+* edep-sim step and mctruth files (stage 1): /dprod/events is in the file's
+  event order (= event/geant4 rows)
+* JAXTPC format-3 files (entry_NNNNNN): every entry carries job_id/job_event/event_id
   equal to those of its input event, and the entries are the /dprod events
 * pysupera files: events/{job_id,job_event,event_id} are those of the edep-sim
   inputs, in input order
@@ -53,13 +52,9 @@ for path in sorted(glob.glob(os.path.join(cdir, "data", "**", "*.h5"), recursive
         if "event/geant4" in f:
             t = f["event/geant4"][()]
             assert d["events"].attrs["order"] == "file"
-            if "dprod_linked_from" in f.attrs:
-                for k in f:
-                    link = f.get(k, getlink=True)
-                    assert isinstance(link, h5py.ExternalLink) == (k not in ("dprod", "provenance")), (rel, k)
             assert [(r[0], r[1]) for r in rows] == list(zip(t["run_id"].tolist(), t["event_id"].tolist())), rel
         elif any(k.startswith("entry_") for k in f):
-            assert int(f["config"].attrs["format_version"]) == 2, rel
+            assert int(f["config"].attrs["format_version"]) == 3, rel
             got = sorted((int(f[k].attrs["job_id"]), int(f[k].attrs["job_event"]),
                           int(f[k].attrs["event_id"])) for k in f if k.startswith("entry_"))
             assert got == sorted(rows), (rel, got, rows)
@@ -84,7 +79,7 @@ for path in sorted(glob.glob(os.path.join(cdir, "data", "**", "*.h5"), recursive
                 assert (j, e, eid) == want, (rel, (j, e, eid), want)
             assert (ev["jaxtpc_entry"][()] >= 0).all(), rel
         else:
-            raise AssertionError("%s: neither edep-sim, JAXTPC format 2 nor pysupera 4.1" % rel)
+            raise AssertionError("%s: neither edep-sim, JAXTPC format 3 nor pysupera 4.1" % rel)
     n_files += 1
 
 assert all(len(v) == 1 for v in by_event.values()), "an event has different event_ids"

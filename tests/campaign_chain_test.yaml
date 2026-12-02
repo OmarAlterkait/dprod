@@ -1,8 +1,9 @@
 # Small campaign with the REAL stage 2/3 software, for tests/run_chain_test.sh
 # (site: local). Shows the event-identity scheme end to end:
-#   stage 1 writes /dprod/events (campaign-unique event_id) into each edep-sim file;
-#   JAXTPC --merge-output writes one sensor/step/hits set per task, each entry
-#   carrying job_id / job_event / event_id copied from its input;
+#   stage 1 writes /dprod/events (campaign-unique event_id) into each edep-sim
+#   step and mctruth file;
+#   JAXTPC --merge-output writes one sensor/hits/step_deposit set per task, each
+#   entry carrying job_id / job_event / event_id copied from its input;
 #   pysupera (doraemon_prod.stages.supera --merged) writes one output per task with
 #   events/job_id, job_event, event_id copied from the edep-sim inputs.
 campaign: chaintest_doraemon_v0.0
@@ -15,7 +16,7 @@ stages:
     profile: cpu
     n_jobs: 4
     events_per_job: 3
-    input_dir: configs/edepsim
+    input_dir: configs/edepsim_steptruth
     geometry: BigLArCube.gdml
     macro: biglarbox.mac
     generator_config: mpvmpr.yaml
@@ -27,6 +28,7 @@ stages:
   jaxtpc_wire:
     alias: 2A
     parent: edepsim
+    input_roles: [step]
     merge: 4
     profile: gpu
     command: >-
@@ -41,13 +43,13 @@ stages:
       detector_config: "{jaxtpc_dir}/config/cubic_wireplane_config.yaml"
       production_config: "{jaxtpc_dir}/config/production_cubic_wireplane_doraemon_300micro.yaml"
     provenance:
-      roles: [sensor, hits]
+      roles: [sensor, hits, step_deposit]
       files:
         detector_config: "{detector_config}"
         production_config: "{production_config}"
       software:
         JAXTPC: "{jaxtpc_dir}"
-    outputs: "*/*.h5"             # merged: sensor/, step/, hits/ -> file roles
+    outputs: "*/*.h5"             # merged: sensor/, hits/, step_deposit/ -> file roles
     id_reader: jaxtpc
     env:
       PYTHONPATH: ""
@@ -55,6 +57,7 @@ stages:
   jaxtpc_pixel:
     alias: 2B
     parent: edepsim
+    input_roles: [step]
     merge: 4
     profile: gpu
     command: >-
@@ -69,7 +72,7 @@ stages:
       detector_config: "{jaxtpc_dir}/config/cubic_pixel_config.yaml"
       production_config: "{jaxtpc_dir}/config/production_cubic_pixel_doraemon_300micro.yaml"
     provenance:
-      roles: [sensor, hits]
+      roles: [sensor, hits, step_deposit]
       files:
         detector_config: "{detector_config}"
         production_config: "{production_config}"

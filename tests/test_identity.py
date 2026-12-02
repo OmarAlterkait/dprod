@@ -1,5 +1,5 @@
 """Test event identity: /dprod written by the worker, the id readers for JAXTPC
-format 2 (entry_NNNNNN, merged files) and pysupera 4.1, the stage-3 driver's id
+format 3 (entry_NNNNNN, merged files) and pysupera 4.1, the stage-3 driver's id
 check, `dprod audit` and `dprod lookup --event-id`.
 
   apptainer exec -B /home/kazu,/tmp <test.sif or larcv2 image> python3 tests/test_identity.py <scratch dir>
@@ -58,11 +58,11 @@ assert d["events"] == {"job_id": [5] * 3, "job_event": [0, 1, 2], "event_id": [1
 assert I.write(p, {"campaign": "x", "stage": "s", "stage_config": {}}, None, "r", []) is False
 print("OK: stage-1 identity in file order")
 
-# 2. JAXTPC format 2, merged: two jobs in one file, ids per entry
-def jaxtpc_file(path, sources, entries):
+# 2. JAXTPC format 3, merged: two jobs in one file, ids per entry
+def jaxtpc_file(path, sources, entries, version=3):
     with h5py.File(path, "w") as f:
         c = f.create_group("config")
-        c.attrs["format_version"] = 2
+        c.attrs["format_version"] = version
         c.create_dataset("source_files", data=np.array(sources, dtype=h5py.string_dtype()))
         for i, attrs in enumerate(entries):
             g = f.create_group("entry_%06d" % i)
@@ -70,26 +70,26 @@ def jaxtpc_file(path, sources, entries):
                 g.attrs[k] = v
 
 
+SRCS = ["/x/edepsim_j000006-000006_step.h5", "/x/edepsim_j000007-000007_step.h5"]
 m = os.path.join(ROOT, "hits_merged.h5")
-jaxtpc_file(m, ["/x/edepsim_j000006-000006.h5", "/x/edepsim_j000007-000007.h5"],
-            [dict(source_index=k, source_event_idx=e, job_id=6 + k, job_event=e, event_id=(6 + k) * EPJ + e)
-             for k in (0, 1) for e in range(EPJ)])
+jaxtpc_file(m, SRCS, [dict(source_index=k, source_event_idx=e, job_id=6 + k, job_event=e,
+                           event_id=(6 + k) * EPJ + e) for k in (0, 1) for e in range(EPJ)])
 assert read_jaxtpc(m, "hits_merged.h5", {}) == {6: [0, 1, 2], 7: [0, 1, 2]}
-# without dprod ids (inputs without /dprod): job from the input's name, event from event_id
-n = os.path.join(ROOT, "hits_plain.h5")
-jaxtpc_file(n, ["/x/edepsim_j000006-000006.h5", "/x/edepsim_j000007-000007.h5"],
-            [dict(source_index=k, source_event_idx=e, event_id=e) for k in (0, 1) for e in range(2)])
-assert read_jaxtpc(n, "hits_plain.h5", {}) == {6: [0, 1], 7: [0, 1]}
-bad = os.path.join(ROOT, "hits_bad.h5")
-jaxtpc_file(bad, ["/x/somefile.h5"], [dict(source_index=0, source_event_idx=0, event_id=0)])
-try:
-    read_jaxtpc(bad, "hits_bad.h5", {})
-    raise AssertionError("an entry without a job was accepted")
-except IdReadError as e:
-    assert "does not name one job" in str(e), e
-print("OK: JAXTPC format-2 ids, merged and plain")
+# an entry without dprod ids (input without /dprod), or another format version: refused
+for name, version, entries, msg in (
+        ("hits_noids.h5", 3, [dict(source_index=0, source_event_idx=0, event_id=0)], "no job_id/job_event"),
+        ("hits_v2.h5", 2, [dict(source_index=0, source_event_idx=0, job_id=6, job_event=0, event_id=18)],
+         "format_version 2")):
+    bad = os.path.join(ROOT, name)
+    jaxtpc_file(bad, SRCS[:1], entries, version=version)
+    try:
+        read_jaxtpc(bad, name, {})
+        raise AssertionError("%s was accepted" % name)
+    except IdReadError as e:
+        assert msg in str(e), e
+print("OK: JAXTPC format-3 ids; entries without ids and other formats refused")
 
-# 3. pysupera 4.1 (job_event) vs older tagged outputs (event_id = event within the job)
+# 3. pysupera 4.1 (job_event); outputs without the copied ids are refused
 def supera_file(path, cols):
     with h5py.File(path, "w") as f:
         f["n_events"] = np.int64(len(next(iter(cols.values()))))
@@ -102,20 +102,27 @@ supera_file(s41, {"job_id": [6, 6, 7], "job_event": [0, 1, 0], "event_id": [18, 
 assert read_pysupera(s41, "s41.h5", {}) == {6: [0, 1], 7: [0]}
 s40 = os.path.join(ROOT, "s40.h5")
 supera_file(s40, {"job_id": [6, 6], "event_id": [0, 1]})
-assert read_pysupera(s40, "s40.h5", {}) == {6: [0, 1]}
-# the driver checks what pysupera copied, and tags what it did not
-assert supera.tag_ids(s41, [(6, 0), (6, 1), (7, 0)]) == "checked"
 try:
-    supera.tag_ids(s41, [(6, 0), (7, 0), (6, 1)])
+    read_pysupera(s40, "s40.h5", {})
+    raise AssertionError("an output without events/job_event was accepted")
+except IdReadError as e:
+    assert "job_event" in str(e), e
+# the driver checks what pysupera copied
+supera.check_ids(s41, [(6, 0), (6, 1), (7, 0)])
+try:
+    supera.check_ids(s41, [(6, 0), (7, 0), (6, 1)])
     raise AssertionError("wrong ids accepted")
 except RuntimeError as e:
     assert "event 1 is (job 6, event 1)" in str(e), e
 plain = os.path.join(ROOT, "s_plain.h5")
 supera_file(plain, {"x": [0, 0, 0]})
-assert supera.tag_ids(plain, [(6, 0), (6, 1), (7, 0)]) == "tagged"
-assert read_pysupera(plain, "s_plain.h5", {}) == {6: [0, 1], 7: [0]}
+try:
+    supera.check_ids(plain, [(6, 0), (6, 1), (7, 0)])
+    raise AssertionError("an output without ids was accepted")
+except RuntimeError as e:
+    assert "no events/job_id" in str(e), e
 assert supera.hydra_list(["/a/b.h5", "/c/it's.h5"]) == "['/a/b.h5','/c/it\\'s.h5']"
-print("OK: pysupera ids read, checked and tagged")
+print("OK: pysupera ids read and checked")
 
 # 4. audit and lookup --event-id against a campaign's bookkeeping
 site = os.path.join(ROOT, "site.yaml")

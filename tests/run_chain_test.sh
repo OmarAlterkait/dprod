@@ -1,7 +1,6 @@
 #!/bin/bash
 # End-to-end test with the REAL stage 2/3 software (JAXTPC, pysupera) and the
-# local scheduler: event identity and merged outputs across all stages, then a
-# derived campaign re-labelling stage 1 through HDF5 links (stages.link_edepsim).
+# local scheduler: event identity and merged outputs across all stages.
 # Run on the host (needs apptainer and an NVIDIA GPU):
 #   tests/run_chain_test.sh <scratch dir>
 # Uses the JAXTPC and pysupera checkouts named in configs/sites/local.yaml
@@ -53,26 +52,4 @@ cmp "$ROOT/prov2B/jaxtpc_pixel/j000000-000003/detector_config" \
     "$(sed -n 's/^ *jaxtpc_dir: *//p' "$ROOT/site.yaml" | head -1)/config/cubic_pixel_config.yaml"
 D2 provenance "$F3B" --stage 9Z && exit 1 || true          # not in the file's chain: error
 
-# derived campaign: stage-1 files without /dprod (as written before dprod wrote
-# it), re-labelled through HDF5 external links (stages.link_edepsim), then 2A-3B
-apptainer exec -B /home/kazu,/tmp "$IMG23" python3 -c '
-import glob, sys, h5py
-for p in glob.glob(sys.argv[1] + "/data/edepsim/*/*.h5"):
-    with h5py.File(p, "a") as f:
-        del f["dprod"]
-' "$C"
-TAG=chainderived_doraemon_v0.0
-D2 init "$HERE/tests/campaign_chain_derived_test.yaml"
-D2 submit 1L
-D2 submit 2A
-D2 submit 2B
-D2 submit 3A
-D2 submit 3B
-D2 status
-CD="$ROOT/storage/$TAG"
-all_done "$CD"
-D2 lookup --event-id 7
-D2 audit $(find "$CD/data/edepsim_link" -name "*.h5" | head -1) $(find "$CD/data/supera_wire" -name "*.h5")
-apptainer exec -B /home/kazu,/tmp "$IMG23" python3 "$HERE/tests/check_identity.py" "$CD" 3 chaintest_doraemon_v0.0
-du -sh "$CD/data/edepsim_link"
 echo "ALL DONE"

@@ -1,4 +1,4 @@
-"""Cross-check a merged job summary HDF5 against the edep-sim files it came from.
+"""Cross-check a merged job summary HDF5 against the edep-sim mctruth files it came from.
 
     python3 tests/check_summary.py <merged.h5> <edepsim data dir>
 """
@@ -20,7 +20,7 @@ with h5py.File(merged, "r") as f:
 print("merged: %d jobs, %d events, %d primaries" % (len(job), len(ev), len(pa)))
 
 srcs = {parse_job_range(os.path.basename(p))[0]: p
-        for p in glob.glob(os.path.join(data_dir, "*", "*.h5"))}
+        for p in glob.glob(os.path.join(data_dir, "*", "*_mctruth.h5"))}
 assert sorted(job["job_id"]) == sorted(srcs), (sorted(job["job_id"]), sorted(srcs))
 for j in job:
     e = ev[j["event_start"]:j["event_end"]]
@@ -32,8 +32,8 @@ for j in job:
         assert (e["num_segments"] == g4["num_steps"]).all()
         for k, row in enumerate(e):
             p = pa[row["particle_start"]:row["particle_end"]]
-            prim = s["primary/geant4"][k]
-            vtx = s["vertex/geant4"][k]
+            prim = s["entry_%06d/primary" % k][()]
+            vtx = s["entry_%06d/vertex" % k][()]
             assert len(p) == row["num_primaries"] == len(prim)
             assert (p["event_id"] == row["event_id"]).all() and (p["job_id"] == j["job_id"]).all()
             assert (p["pdg"] == prim["pdg"]).all() and (p["track_id"] == prim["track_id"]).all()

@@ -56,9 +56,9 @@ print("OK: events_per_job / merge changes refused after stages ran")
 # a moved input_dir with identical files is accepted; with a changed file it is refused
 import shutil as _sh
 moved = os.path.join(ROOT, "moved_inputs")
-_sh.copytree(os.path.join(HERE, "..", "configs", "edepsim"), moved)
+_sh.copytree(os.path.join(HERE, "..", "configs", "edepsim_steptruth"), moved)
 mv = os.path.join(ROOT, "moved.yaml")
-open(mv, "w").write(base.replace("input_dir: configs/edepsim", "input_dir: %s" % moved))
+open(mv, "w").write(base.replace("input_dir: configs/edepsim_steptruth", "input_dir: %s" % moved))
 dprod("update-config", mv, "--dry-run")
 with open(os.path.join(moved, "mpvmpr.yaml"), "a") as f:
     f.write("# changed\n")

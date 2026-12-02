@@ -58,28 +58,31 @@ for p in files:
     check_edepsim_block(prov, job)
 print("stage 1: %d file(s) OK" % len(files))
 
-# ---- stage 2A: sensor files carry edepsim (their source job) + jaxtpc_wire blocks
-sensor = sorted(glob.glob(os.path.join(cdir, "data/jaxtpc_wire/*/*/sensor/*/*.h5")))
-step = sorted(glob.glob(os.path.join(cdir, "data/jaxtpc_wire/*/*/step/*/*.h5")))
-assert sensor and step
-for p in step:
+# ---- stage 2A: one sensor file per task (merged), carrying the edepsim blocks of
+# the task's jobs + its jaxtpc_wire block; hits and step_deposit files carry none
+sensor = sorted(glob.glob(os.path.join(cdir, "data/jaxtpc_wire/*/*/sensor/*.h5")))
+others = sorted(glob.glob(os.path.join(cdir, "data/jaxtpc_wire/*/*/hits/*.h5")) +
+                glob.glob(os.path.join(cdir, "data/jaxtpc_wire/*/*/step_deposit/*.h5")))
+assert sensor and others
+for p in others:
     assert P.read_provenance(p) is None, p
 det = yaml.safe_load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                        "fake_detector.yaml")).read())
 for p in sensor:
     prov = P.read_provenance(p)
     check_common(prov, ["edepsim", "jaxtpc_wire"])
-    with h5py.File(p) as f:     # the edep-sim job this sensor file was made from
-        src_job = int(f["config"].attrs["source_file"].split("_j")[1][:6])
-    (e,) = P.task_blocks(prov, "edepsim")            # exactly its own source job
-    assert e["first_job"] == src_job
-    check_edepsim_block(prov, src_job)
+    with h5py.File(p) as f:     # the edep-sim jobs this sensor file was made from
+        src_jobs = sorted({int(f[k].attrs["job_id"]) for k in f if k.startswith("entry_")})
     (w,) = P.task_blocks(prov, "jaxtpc_wire")
-    assert w["first_job"] <= src_job <= w["last_job"] and "--gpu-seconds" in w["command"]
+    assert src_jobs == list(range(w["first_job"], w["last_job"] + 1)), (src_jobs, w["first_job"])
+    assert [b["first_job"] for b in P.task_blocks(prov, "edepsim")] == src_jobs   # exactly its jobs
+    for j in src_jobs:
+        check_edepsim_block(prov, j)
+    assert "--gpu-seconds" in w["command"]
     assert w["config"]["detector_config"] == det
     assert "sha256" in w["software"]["fake_jaxtpc"]
-print("stage 2A: %d sensor file(s) OK, %d step file(s) without provenance" % (
-    len(sensor), len(step)))
+print("stage 2A: %d sensor file(s) OK, %d hits/step_deposit file(s) without provenance" % (
+    len(sensor), len(others)))
 
 # ---- simulated stage 3 merging two stage-2 tasks (4 jobs) into one file
 out = os.path.join(scratch, "fake_stage3.h5")
@@ -90,7 +93,7 @@ m = {"campaign": raw["campaign"], "stage": "supera_wire", "campaign_dir": cdir,
      "stage_config_raw": raw["stages"]["supera_wire"], "image": "test.sif"}
 t = {"task_id": 0, "attempt": 1, "first_job": 0, "last_job": 3, "seeds": {"task": 1}}
 up = [p for p in sensor if "j000000-000001" in p or "j000002-000003" in p]
-assert len(up) == 4
+assert len(up) == 2
 P.write(out, P.collect(m, t, command="supera ...", inputs=up), up)
 prov = P.read_provenance(out)
 check_common(prov, ["edepsim", "jaxtpc_wire", "supera_wire"])

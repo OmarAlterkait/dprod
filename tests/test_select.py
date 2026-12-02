@@ -49,48 +49,48 @@ rc, out, _, _ = run(["sites"])
 assert rc == 0 and "local" in out and "s3df" in out and "nersc" in out
 assert [l for l in out.splitlines() if "local" in l and "usable on this machine" in l]
 rc, out, _, _ = run(["configs"])
-assert rc == 0 and "campaign: test_doraemon_2026_smoke_v0.0" in out
+assert rc == 0 and "campaign: doraemon_2026_1M_lartpc" in out
 print("OK: `dprod sites` / `dprod configs` list the options (local usable here)")
 
 # dprod init, fully interactive: Enter = default site (the one usable here), pick config, confirm
 from doraemon_prod import select as SEL                      # noqa: E402
 cfgs = [p for p, _, _ in SEL.list_configs()]
-smoke = [i for i, p in enumerate(cfgs, 1) if "smoke" in p][0]
-rc, out, err, prompts = run(["init"], answers=["", str(smoke), "y"])
+c1m = [i for i, p in enumerate(cfgs, 1) if p.endswith("doraemon_2026_1M_lartpc.yaml")][0]
+rc, out, err, prompts = run(["init"], answers=["", str(c1m), "y"])
 print(out)
 assert rc == 0, err
-assert "campaign tag (from the config): test_doraemon_2026_smoke_v0.0" in out
-assert os.path.exists(os.path.join(ROOT, "storage", "test_doraemon_2026_smoke_v0.0", "campaign.yaml"))
-assert state()["campaign"] == "test_doraemon_2026_smoke_v0.0" and state()["site"] == "local"
+assert "campaign tag (from the config): doraemon_2026_1M_lartpc" in out
+assert os.path.exists(os.path.join(ROOT, "storage", "doraemon_2026_1M_lartpc", "campaign.yaml"))
+assert state()["campaign"] == "doraemon_2026_1M_lartpc" and state()["site"] == "local"
 print("OK: interactive init (site default, config menu, tag from the config, confirmation); now current")
 
 # remembered campaign is used without any flags; a note says so
 rc, out, err, prompts = run(["status", "--no-sync"])
-assert rc == 0 and not prompts and "test_doraemon_2026_smoke_v0.0" in out and "remembered" in err
+assert rc == 0 and not prompts and "doraemon_2026_1M_lartpc" in out and "remembered" in err
 print("OK: `dprod status` uses the current campaign (note: %s)" % err.strip().splitlines()[-1])
 
 # re-init of an existing tag is refused before asking anything more
-rc, out, err, prompts = run(["init"], answers=[str(smoke)])
+rc, out, err, prompts = run(["init"], answers=[str(c1m)])
 assert rc == 1 and "already exists" in err
 
 # a second campaign via explicit config -> becomes current
-v01 = [p for p in cfgs if p.endswith("test_doraemon_2026_v0.1.yaml")][0]
-rc, out, err, _ = run(["init", v01, "--batch"])
-assert rc == 0 and state()["campaign"] == "test_doraemon_2026_v0.1"
+c10m = [p for p in cfgs if p.endswith("doraemon_2026_10M_lartpc.yaml")][0]
+rc, out, err, _ = run(["init", c10m, "--batch"])
+assert rc == 0 and state()["campaign"] == "doraemon_2026_10M_lartpc"
 rc, out, _, _ = run(["campaigns"])
-assert rc == 0 and "* test_doraemon_2026_v0.1" in out and "  test_doraemon_2026_smoke_v0.0" in out
+assert rc == 0 and "* doraemon_2026_10M_lartpc" in out and "  doraemon_2026_1M_lartpc" in out
 print("OK: `dprod campaigns` lists both, current marked")
 
 # explicit --campaign does not change the current one
-rc, out, err, _ = run(["--campaign", "test_doraemon_2026_smoke_v0.0", "status", "--no-sync"])
-assert rc == 0 and state()["campaign"] == "test_doraemon_2026_v0.1"
+rc, out, err, _ = run(["--campaign", "doraemon_2026_1M_lartpc", "status", "--no-sync"])
+assert rc == 0 and state()["campaign"] == "doraemon_2026_10M_lartpc"
 print("OK: an explicit --campaign leaves the current campaign alone (cron-safe)")
 
 # dprod use: menu, and by name
 rc, out, err, prompts = run(["use"], answers=["2"])
-assert rc == 0 and state()["campaign"] == "test_doraemon_2026_smoke_v0.0", (out, state())
-rc, out, err, _ = run(["use", "test_doraemon_2026_v0.1"])
-assert rc == 0 and state()["campaign"] == "test_doraemon_2026_v0.1"
+assert rc == 0 and state()["campaign"] == "doraemon_2026_1M_lartpc", (out, state())
+rc, out, err, _ = run(["use", "doraemon_2026_10M_lartpc"])
+assert rc == 0 and state()["campaign"] == "doraemon_2026_10M_lartpc"
 rc, out, err, _ = run(["use", "nope"])
 assert rc == 1 and "no campaign nope" in err
 print("OK: `dprod use` switches by menu or by name")
@@ -98,6 +98,6 @@ print("OK: `dprod use` switches by menu or by name")
 # no terminal and nothing remembered: a clear error listing the choices
 os.remove(STATE)
 rc, out, err, prompts = run(["status", "--no-sync"], tty=False)
-assert rc == 1 and not prompts and "test_doraemon_2026_smoke_v0.0" in err and "test_doraemon_2026_v0.1" in err, err
+assert rc == 1 and not prompts and "doraemon_2026_1M_lartpc" in err and "doraemon_2026_10M_lartpc" in err, err
 print("OK: non-interactive without a choice -> error listing the campaigns: %s" % err.strip())
 print("SELECT TEST OK")

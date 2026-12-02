@@ -292,7 +292,7 @@ def main(argv=None):
                     help="site name or path (default: the current / detected site, see `dprod sites`)")
     ap.add_argument("--config", default=os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "configs", "campaigns", "test_doraemon_2026_v0.1.yaml"),
+        "configs", "campaigns", "doraemon_2026_10M_lartpc.yaml"),
         help="campaign config whose stage definitions are tested")
     ap.add_argument("--image", help="one container image for all stages")
     ap.add_argument("--image1", help="image for stage 1 (edep-sim)")

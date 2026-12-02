@@ -9,7 +9,7 @@ stages:
     profile: cpu
     n_jobs: 6
     events_per_job: 3
-    input_dir: configs/edepsim
+    input_dir: configs/edepsim_steptruth
     geometry: BigLArCube.gdml
     macro: biglarbox.mac
     generator_config: mpvmpr.yaml
@@ -21,11 +21,13 @@ stages:
   jaxtpc_wire:
     alias: 2A
     parent: edepsim
+    input_roles: [step]
     merge: 2
     profile: gpu
     command: >-
       python3 {test_dir}/fake_jaxtpc.py --data {inputs} --outdir {outdir}
-      --dataset sim_wire --fail-dir {fail_dir} --first-job {first_job} --gpu-seconds 8
+      --dataset sim_wire --merge-output {stage}_j{first_job:06d}-{last_job:06d}
+      --fail-dir {fail_dir} --first-job {first_job} --gpu-seconds 8
     monitor_gpu: true             # the local site's gpu profile requests no GPUs
     vars:
       detector_config: "{test_dir}/fake_detector.yaml"
@@ -36,7 +38,7 @@ stages:
       software:
         fake_jaxtpc: "{test_dir}/fake_jaxtpc.py"
     monitor_interval: 1
-    outputs: "*/run_*/*.h5"
+    outputs: "*/*.h5"             # sensor/, hits/, step_deposit/ -> file roles
     id_reader: jaxtpc
   supera_wire:
     alias: 3A
