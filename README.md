@@ -10,7 +10,7 @@ Controls and keeps the books for the multi-stage DORAEMON production:
 
 ## Concepts
 
-* **Campaign**: a unique tag (e.g. `test_doraemon_2026_v0.1`) + a config in
+* **Campaign**: a unique tag (e.g. `doraemon_2026_10M_lartpc`) + a config in
   `configs/campaigns/`. Everything lives in `<storage_root>/<campaign>/`.
 * **Job id**: 0-indexed and unique across all arrays of a campaign. There is one stage-1
   task per job id. edep-sim is told `/edep/runId <job id>`, so the Geant4
@@ -91,7 +91,7 @@ dprod destroy                   # cancel all jobs, delete all files of the campa
 
 `submit`, `recover` and `advance` first print what they are about to submit, then ask `Proceed? [y/N]`:
 ```
-Submission plan for campaign test_doraemon_2026_v0.1 (site s3df):
+Submission plan for campaign doraemon_2026_1M_lartpc (site s3df):
   stage kind   tasks arrays  stage-1 jobs    events  partition  account            qos          time      gpus
   1     new      300      3   300 (0-299)    60,000  milano     mli:nu-ml-dev      preemptable  00:20:00  -
   2A    new       12      1     60 (0-59)    12,000  ampere     neutrino:ml-dev    -            02:00:00  1
@@ -217,9 +217,9 @@ would not reach the web server.
 To re-run later stages on an existing campaign's output, for example stage 3 after a pysupera update, create
 a campaign that **inherits** the earlier stages:
 ```yaml
-campaign: prod_doraemon_2026_v0.0_supera2
+campaign: doraemon_2026_1M_lartpc_supera2
 inherit:
-  campaign: prod_doraemon_2026_v0.0        # same site
+  campaign: doraemon_2026_1M_lartpc        # same site
   stages: [jaxtpc_wire, jaxtpc_pixel]      # their ancestors (edepsim) come along
 stages:
   supera_wire:  {alias: 3A, parent: jaxtpc_wire, ...}    # the stages to run here
@@ -332,7 +332,7 @@ enabled stage (plus retries), update the monitoring page and the summary HDF5 fi
 ### Controller chain (works without scrontab)
 
 ```bash
-bin/dprod-cron --loop 15m --site s3df test_doraemon_2026_smoke_v0.0     # start
+bin/dprod-cron --loop 15m --site s3df doraemon_2026_10M_lartpc     # start
 bin/dprod-cron --status --site s3df                                       # jobs of the chain + log tail
 bin/dprod-cron --stop --site s3df                                         # stop
 ```
@@ -376,10 +376,10 @@ bin/dprod-cron --stop --site s3df                                         # stop
    #SCRON --job-name=dprod-cron
    #SCRON --output=/sdf/group/neutrino/doraemon/joblog/dprod-cron.log
    #SCRON --open-mode=append
-   */15 * * * * /sdf/group/neutrino/kterao/sw/doraemon/production/bin/dprod-cron --site s3df test_doraemon_2026_smoke_v0.0
+   */15 * * * * /sdf/group/neutrino/kterao/sw/doraemon/production/bin/dprod-cron --site s3df doraemon_2026_10M_lartpc
    ```
    * **More campaigns:** list several on the same line.
-   * **Extra `watch` options:** add them after `--`, e.g. `... test_doraemon_2026_smoke_v0.0 -- --max-queued 300`,
+   * **Extra `watch` options:** add them after `--`, e.g. `... doraemon_2026_10M_lartpc -- --max-queued 300`,
      or `-- --partition roma --account X` to route all new submissions elsewhere.
    * **QOS:** don't use a preemptable QOS for this job.
 3. `scrontab -l` shows the table, `squeue -u $USER -n dprod-cron` shows the scheduled job, and the log above
@@ -478,11 +478,13 @@ If the storage area fills up, running jobs fail, and so does every queued job th
    `python3`/`jax`/`pysupera` shows up before any submission. `--no-images` skips that part:
    ```bash
    cd /sdf/group/neutrino/kterao/sw/doraemon/production
-   bin/dprod --site s3df check configs/campaigns/test_doraemon_2026_smoke_v0.0.yaml
+   bin/dprod --site s3df check configs/campaigns/doraemon_2026_10M_lartpc.yaml
    ```
-5. **Smoke test** (4 jobs × 5 events, stage 2 merges 2 jobs per task):
+5. **Smoke test**: copy a production config (e.g. `doraemon_2026_10M_lartpc.yaml`) to
+   `configs/campaigns/test_<name>.yaml` with a new `campaign:` tag and a few jobs (`n_jobs: 4`,
+   `events_per_job: 5`), or run one job through every stage with `bin/dprod-install-test --site s3df`:
    ```bash
-   bin/dprod init                    # choose s3df and the smoke config; it becomes the current campaign
+   bin/dprod init                    # choose s3df and the test config; it becomes the current campaign
    bin/dprod submit 1 --dry-run      # look at the generated sbatch script first
    bin/dprod submit 1
    bin/dprod status                  # squeue -u $USER also works
@@ -495,12 +497,12 @@ If the storage area fills up, running jobs fail, and so does every queued job th
    bin/dprod lookup 1 3              # files holding job 1, event 3
    ```
    Where things end up:
-   * Campaign dir: `/sdf/data/neutrino/doraemon/test_doraemon_2026_smoke_v0.0/`. It holds `data/`,
+   * Campaign dir: `/sdf/data/neutrino/doraemon/<campaign>/`. It holds `data/`,
      `summaries/`, `logs/`, `bookkeeping.sqlite`, and `*_summary.h5`.
-   * Slurm logs: `/sdf/group/neutrino/doraemon/joblog/test_doraemon_2026_smoke_v0.0/<stage>/`.
+   * Slurm logs: `/sdf/group/neutrino/doraemon/joblog/<campaign>/<stage>/`.
    * Provenance: `python3 -m doraemon_prod.provenance <file>`, run inside the test.sif container.
 6. **To redo a smoke test**, either delete its campaign directory, or change the `campaign:` tag
-   in the config (e.g. `..._v0.1`). A tag can't be initialized twice.
+   in the config. A tag can't be initialized twice.
 
 Changes to `doraemon_prod/` after `init` reach jobs only after `bin/dprod refresh-code`, because
 workers run the snapshot in `<campaign>/code/`. Site-config changes (accounts, paths) apply to the next
@@ -555,7 +557,7 @@ An empty group means the checks ran and found nothing. The task still
 succeeds either way: issues are for people to look at, not for retrying.
 
 A primary's 4-position is the creation point of its interaction: the
-`vertex/geant4` row whose interaction_id matches the primary's. E = ke + mass. Jobs are appended in completion order, so use `/job` to find a job.
+`vertex` row (of the mctruth file's `entry_NNNNNN`) whose interaction_id matches the primary's. E = ke + mass. Jobs are appended in completion order, so use `/job` to find a job.
 Only the first `attrs["n_job"/"n_event"/"n_particle"]` rows are committed, which
 makes an interrupted merge harmless: the next merge truncates the extra rows.
 
@@ -574,7 +576,7 @@ written by the worker (`doraemon_prod/identity.py`):
 * `event_id = job_id * events_per_job + job_event` is unique within the
   **origin campaign**, the one whose stage 1 generated the events (a derived
   campaign keeps its source's ids: `origin_campaign` names the source).
-* In stage-1 (edep-sim) files `events/` is in the file's event order: JAXTPC and
+* In stage-1 (edep-sim step and mctruth) files `events/` is in the file's event order: JAXTPC and
   pysupera read it from there and copy every event's three ids into their own
   output (JAXTPC: attributes of each `entry_NNNNNN`; pysupera 4.1:
   `events/{job_id,job_event,event_id}`). In other files it is sorted by `event_id`.
@@ -586,45 +588,13 @@ written by the worker (`doraemon_prod/identity.py`):
   the raw data.
 * `dprod lookup --event-id N` finds every file holding an event by its event id.
 
-Outputs written before this existed have no `/dprod`; `(job id, job_event)` and
-`lookup JOB EVENT` work for them as before.
-
-### Giving an older campaign's stage 1 an identity (linked edep-sim files)
-
-To run 2A-3B with identities on a campaign whose edep-sim files have no `/dprod`,
-without modifying or copying them, make a derived campaign whose first own stage
-is `doraemon_prod.stages.link_edepsim`:
-
-```yaml
-inherit: {campaign: test_doraemon_2026_v0.2, stages: [edepsim]}
-stages:
-  edepsim_link:
-    alias: 1L
-    parent: edepsim
-    merge: 5                        # 5 stage-1 jobs per task (one link file each)
-    command: python3 -m doraemon_prod.stages.link_edepsim --outdir {outdir} {inputs}
-    outputs: "*.h5"
-    id_reader: event_table
-  jaxtpc_wire: {parent: edepsim_link, merge: 1, ...}           # --merge-output as above
-  supera_wire: {also_inputs: [edepsim_link], ...}              # --edepsim {inputs_edepsim_link}
-```
-
-Per edep-sim file it writes a file of the same name (a few KB) whose groups are
-HDF5 external links to the source file's; the worker adds this campaign's
-`/dprod` (in file order, as for stage 1) and `/provenance` to it. JAXTPC and
-pysupera read through the links as if it were the original; every downstream
-file then names the derived campaign as `campaign` and the source as
-`origin_campaign`. The source files must stay in place, which is why `destroy`
-and `reset-stage` of the source refuse while it is inherited.
-`configs/campaigns/test_doraemon_2026_v0.2.1.yaml` is a complete example;
-`tests/run_chain_test.sh` runs one (`tests/campaign_chain_derived_test.yaml`).
-
-### Merging inputs into fewer files
+### One output set per task
 
 JAXTPC (`run_batch.py --merge-output NAME`) and pysupera (a list as
-`io.input_path`) can write one output for all of a task's inputs, so a task
-merging 5 stage-1 jobs leaves one sensor/step_deposit/hits set and one pysupera file
-instead of five. In a campaign config:
+`io.input_path`) write one output for all of a task's inputs, so a task
+merging 5 stage-1 jobs leaves one sensor/step_deposit/hits set and one pysupera file.
+JAXTPC reads the edep-sim step files (`input_roles: [step]`), pysupera the step and
+mctruth files. In a campaign config:
 
 ```yaml
   jaxtpc_wire:
@@ -632,7 +602,8 @@ instead of five. In a campaign config:
     command: >-
       cd {jaxtpc_dir} && python3 production/run_batch.py --data {inputs} ...
       --outdir {outdir} --dataset sim_wire --merge-output {stage}_j{first_job:06d}-{last_job:06d}
-    outputs: "*/*.h5"               # merged files: no run_*/ subdirectories
+    input_roles: [step]
+    outputs: "*/*.h5"               # sensor/, hits/, step_deposit/ -> file roles
     provenance:
       roles: [sensor, hits, step_deposit]   # deliverables: give them provenance too
   supera_wire:
@@ -641,10 +612,9 @@ instead of five. In a campaign config:
       --edepsim {inputs_edepsim} --jaxtpc {input_dirs} --outdir {outdir} -- {supera_args}
 ```
 
-`doraemon_prod.stages.supera --merged` runs pysupera once for the task and checks
-the ids pysupera copied against the edep-sim inputs. Use it for a new campaign:
-changing a running campaign's commands this way would give one stage outputs in
-two layouts. `tests/campaign_chain_test.yaml` is a complete example, run by
+`doraemon_prod.stages.supera` runs pysupera once for the task (`--merged` names
+that, the only mode) and checks the ids pysupera copied against the edep-sim
+inputs. `tests/campaign_chain_test.yaml` is a complete example, run by
 `tests/run_chain_test.sh`.
 
 ## Provenance in the output files
@@ -786,8 +756,9 @@ configs/campaigns/*.yaml                stages, job counts, merge factors, comma
 doraemon_prod/                          controller (cli, campaign, db, scheduler, report, config)
                                         + worker side (worker, idreaders, layout), stdlib + h5py only
 templates/sbatch.sh.in                  generated array script
-configs/edepsim/                        stage-1 inputs (geometry, macro, generator yaml); a campaign
-                                        selects them with input_dir (add setups as sibling directories)
+configs/edepsim_steptruth/              stage-1 inputs (geometry, macro, generator yaml); a campaign
+                                        selects them with input_dir (add setups as sibling directories;
+                                        the macro must set /edep/db/set/stepTruth true)
 tests/run_local_test.sh                 end-to-end test with the local scheduler
 ```
 
@@ -803,15 +774,15 @@ tests/run_local_test.sh /tmp/dprod_test     # on the host; needs apptainer + an 
 ```
 
 This runs 6 real edep-sim jobs (3 events each) in the stage-1 image, and a fake JAXTPC
-stage in `test.sif`. The fake stage mimics JAXTPC's layout, loads the GPU with JAX and fails once on
+stage in `test.sif`. The fake stage mimics JAXTPC's format-3 layout, loads the GPU with JAX and fails once on
 purpose to test recovery. `tests/check_summary.py` then cross-checks the merged job summary
-against the edep-sim files.
+against the edep-sim mctruth files.
 
 `tests/test_issues.py <scratch dir>` (in `test.sif`) checks reading an output's
 `issues/` group into warnings, the summary and `n_issues`.
 
 `tests/test_identity.py <scratch dir>` checks `/dprod`, the id readers for JAXTPC
-format 2 and pysupera 4.1, the stage-3 driver's id check, `audit` and
+format 3 and pysupera 4.1, the stage-3 driver's id check, `audit` and
 `lookup --event-id`, with hand-written files.
 
 ```bash
@@ -823,7 +794,3 @@ runs the **real** chain: 4 edep-sim jobs, JAXTPC wire and pixel with
 checkouts named by `jaxtpc_dir` and `pysupera_dir` in `configs/sites/local.yaml`.
 `tests/check_identity.py` then checks that every file has `/dprod` and that each
 event has the same `event_id` in every stage and file.
-It then strips `/dprod` from the edep-sim files (as in a campaign from before it
-existed) and runs a derived campaign (`tests/campaign_chain_derived_test.yaml`)
-that re-labels them with linked files (stage 1L) and runs 2A-3B on those, and
-checks it the same way, with the source as `origin_campaign`.
