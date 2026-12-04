@@ -732,12 +732,16 @@ def cmd_tasks(a):
     c = _open(a)
     stage = C.resolve_stage(c.cfg, a.stage)
     statuses = a.status.split(",") if a.status else None
+    ids = parse_ids(a.tasks)
+    if a.missing:            # done tasks whose outputs lack some of their input events
+        missing = c.missing_events(stage)
+        ids = [t["task_id"] for t, _, _ in missing if ids is None or t["task_id"] in ids]
     def f(v, fmt):
         return fmt % v if v is not None else "-"
     print("%6s  %-34s %-10s %4s %6s %8s %8s %8s %6s %8s  %s" % (
         "task", "name", "status", "att", "events", "wall_s", "RAMavgMB", "RAMmaxMB",
         "GPU%", "GPUmemMB", "note"))
-    for t in D.tasks(c.con, stage, statuses, parse_ids(a.tasks)):
+    for t in D.tasks(c.con, stage, statuses, ids):
         at = c.con.execute("SELECT * FROM attempts WHERE stage = ? AND task_id = ? AND attempt = ?",
                            (stage, t["task_id"], t["n_attempts"])).fetchone()
         g = (lambda k: at[k] if at is not None else None)
@@ -747,6 +751,11 @@ def cmd_tasks(a):
             f(g("avg_rss_mb"), "%.0f"), f(g("max_rss_mb"), "%.0f"), f(g("gpu_util_pct"), "%.0f"),
             f(g("gpu_mem_used_mb"), "%.0f"),
             (t["note"] or "").splitlines()[0][:60] if t["note"] else ""))
+    if a.missing:
+        n = sum(n_in - n_kept for t, n_in, n_kept in missing if t["task_id"] in ids)
+        print("%d task(s) missing %d input event(s) in total%s" % (
+            len(ids), n, "; to run them (and the stages below) again: dprod reset-stage %s"
+            " --tasks %s" % (a.stage, ",".join(map(str, ids))) if ids else ""))
 
 
 def cmd_merge_summary(a):
@@ -951,12 +960,17 @@ def cmd_reset_stage(a):
     stage = C.resolve_stage(c.cfg, a.stage)
     if c.tag.startswith("prod_") and not a.allow_production:
         raise CampaignError("%s is a production tag; add --allow-production to reset its stages" % c.tag)
-    plan = c.reset_stage_plan(stage)
+    task_ids = parse_ids(a.tasks)
+    plan = c.reset_stage_plan(stage, task_ids)
     names = ", ".join("%s [%s]" % (st, c.cfg["stages"][st]["alias"]) if c.cfg["stages"][st]["alias"]
                       else st for st in plan["stages"])
-    print("reset %s in campaign %s -- outputs are deleted, it cannot be undone:" % (names, c.tag))
+    print("reset %s%s in campaign %s -- outputs are deleted, it cannot be undone:" % (
+        names, "" if task_ids is None else " (tasks %s and those of the same jobs below)" % a.tasks,
+        c.tag))
     for st in plan["stages"]:
-        print("  %-18s %d task(s) back to 'new' (abandoned ones stay abandoned)" % (st, plan["tasks"][st]))
+        sel = plan["select"][st]
+        print("  %-18s %d task(s) back to 'new' (abandoned ones stay abandoned)%s" % (
+            st, plan["tasks"][st], "" if sel is None else ": " + (",".join(map(str, sel)) or "-")))
     for p, size in plan["paths"]:
         print("  %10s  %s" % (_human(size), p))
     print("  %d queued/running array element(s) will be cancelled first" % len(plan["active"]))
@@ -973,7 +987,7 @@ def cmd_reset_stage(a):
         a.confirm = input("type the stage name (%s) to confirm: " % stage).strip()
     if a.confirm not in (stage, c.cfg["stages"][stage]["alias"]):
         raise CampaignError("confirmation %r does not match %r; nothing changed" % (a.confirm, stage))
-    _, removed = c.reset_stage(stage, allow_inherited=a.allow_inherited)
+    _, removed = c.reset_stage(stage, allow_inherited=a.allow_inherited, task_ids=task_ids)
     for p, size, errors in removed:
         print("removed %s (%s)%s" % (p, _human(size),
                                      "; %d path(s) could not be removed, e.g. %s" % (len(errors), errors[0])
@@ -1106,6 +1120,8 @@ def build_parser():
     p.add_argument("stage")
     p.add_argument("--status", help="comma-separated statuses")
     p.add_argument("--tasks")
+    p.add_argument("--missing", action="store_true",
+                   help="only done tasks whose outputs lack some of their input events")
     p.set_defaults(func=cmd_tasks)
 
     p = sub.add_parser("mark", help="manually set task status")
@@ -1190,6 +1206,8 @@ def build_parser():
     p = sub.add_parser("reset-stage",
                        help="delete a stage's outputs (and its downstream stages') to run it again")
     p.add_argument("stage", help="stage name or alias; stages below it are reset too")
+    p.add_argument("--tasks", help="only these tasks (e.g. 3,17-19), and below them the tasks of"
+                                   " the same jobs; e.g. those `dprod tasks STAGE --missing` lists")
     p.add_argument("--dry-run", action="store_true", help="only show what would be reset/deleted")
     p.add_argument("--confirm", metavar="STAGE", help="the stage name or alias, to confirm without a prompt")
     p.add_argument("--allow-inherited", action="store_true",

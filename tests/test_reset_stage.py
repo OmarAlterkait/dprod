@@ -203,7 +203,30 @@ finish("jaxtpc_wire", [0, 1, 2])
 assert n_files("jaxtpc_wire") == 3
 print("OK: the reset stage is submitted and finishes again")
 
-# 7. resetting the root resets everything below it
+# 7. only some tasks (--tasks): 2A task 1 and the 3A task of the same jobs
+dprod("submit", "3A")
+finish("supera_wire", [0, 1, 2])
+open(camp().merged_summary_path("jaxtpc_wire"), "w").write("summary")
+task1 = os.path.join(CDIR, "data", "jaxtpc_wire", "j000000", "jaxtpc_wire_j000002-000003")
+assert os.path.isdir(task1)
+out = dprod("reset-stage", "2A", "--tasks", "1", "--dry-run")
+assert "jaxtpc_wire        1 task(s) back to 'new' (abandoned ones stay abandoned): 1" in out, out
+assert "supera_wire        1 task(s) back to 'new' (abandoned ones stay abandoned): 1" in out, out
+assert task1 in out and os.path.isdir(task1)
+dprod("reset-stage", "2A", "--tasks", "1", "--confirm", "2A")
+assert states("jaxtpc_wire") == {0: "done", 1: "new", 2: "done"}, states("jaxtpc_wire")
+assert states("supera_wire") == {0: "done", 1: "new", 2: "done"}, states("supera_wire")
+assert n_files("jaxtpc_wire") == 2 and n_files("supera_wire") == 2 and n_files("edepsim") == 6
+assert not os.path.exists(task1)
+assert os.path.isdir(task1.replace("000002-000003", "000000-000001"))
+assert os.path.exists(camp().merged_summary_path("jaxtpc_wire"))     # kept: rebuilt by merge-summary
+assert camp().attempts_used("jaxtpc_wire", 1) == 0 and camp().attempts_used("jaxtpc_wire", 0) == 1
+dprod("submit", "2A")
+assert states("jaxtpc_wire")[1] == "submitted"
+finish("jaxtpc_wire", [1])
+print("OK: --tasks resets those tasks and the ones of the same jobs below, nothing else")
+
+# 8. resetting the root resets everything below it
 out = dprod("reset-stage", "1", "--confirm", "1")
 assert set(states("edepsim").values()) == {"new"} and n_files("edepsim") == 0 and n_files("jaxtpc_wire") == 0
 assert not os.path.exists(os.path.join(CDIR, "data", "edepsim"))

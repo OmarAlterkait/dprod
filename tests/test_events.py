@@ -1,6 +1,7 @@
-"""Test the worker's event validation: every output role must hold exactly the
-task's input events (a stage that silently drops one fails), unless the stage
-sets allow_missing_events.
+"""Test the worker's event validation: every output role must hold the task's
+input events. A stage that drops some is done with a warning (the default), or
+fails if it sets allow_missing_events: false; `dprod tasks --missing` lists the
+done tasks that dropped events.
 
   apptainer exec -B /home/kazu,/tmp <larcv2 image> python3 tests/test_events.py <scratch dir>
 """
@@ -45,7 +46,7 @@ try:
     raise AssertionError("a missing event was accepted")
 except TaskFailure as e:
     assert "role hits is missing 1 of 4 input event(s): (job 1, event 2)" in str(e), e
-    assert "allow_missing_events: true" in str(e), e
+    assert "allow_missing_events: false" in str(e), e
 w = check_events({"sensor": full, "hits": full - {(1, 2)}}, task, True)
 assert w == ["role hits is missing 1 of 4 input event(s): (job 1, event 2)"], w
 # manifests from before the event sets: counts only
@@ -90,7 +91,7 @@ def camp(tag):
     return c
 
 
-assert cli.main(["--site", site, "init", write_cfg("evstrict")]) == 0
+assert cli.main(["--site", site, "init", write_cfg("evstrict", "    allow_missing_events: false\n")]) == 0
 d("evstrict", "submit", "1")
 open(os.path.join(FAIL, "skip_0"), "w").close()
 d("evstrict", "submit", "2A")
@@ -99,13 +100,14 @@ c = camp("evstrict")
 assert t["status"] == D.FAILED, dict(t)
 out = d("evstrict", "failures", "2A", "-v")
 assert "role sensor is missing 1 of 6 input event(s): (job 0, event 2)" in out, out
-assert "skipping it" in out and "allow_missing_events: true" in out, out
+assert "skipping it" in out and "allow_missing_events: false" in out, out
 assert not D.task_files(c.con, "jaxtpc_wire", 0)            # nothing registered
 d("evstrict", "recover", "2A")                              # the marker is gone: all events
 assert D.tasks(camp("evstrict").con, "jaxtpc_wire")[0]["status"] == D.DONE
-print("OK: a dropped event fails the task (with the log's reason); the retry passes")
+print("OK: with allow_missing_events: false a dropped event fails the task (with the log's"
+      " reason); the retry passes")
 
-cfg = write_cfg("evallow", "    allow_missing_events: true\n")
+cfg = write_cfg("evallow")                  # the default: allow_missing_events true
 assert cli.main(["--site", site, "init", cfg]) == 0
 d("evallow", "submit", "1")
 open(os.path.join(FAIL, "skip_0"), "w").close()
@@ -117,6 +119,9 @@ ids = sorted((r["job_id"], r["event_id"]) for r in c.con.execute(
     "SELECT DISTINCT e.job_id, e.event_id FROM events e JOIN files f ON f.id = e.file_id"
     " WHERE f.stage = 'jaxtpc_wire'"))
 assert ids == [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2)], ids
-out = d("evallow", "tasks", "2A")
-print("OK: with allow_missing_events the task is done, with a warning")
+assert t["note"].startswith("role "), t["note"]
+assert "missing 1 of 6 input event(s): (job 0, event 2)" in t["note"] and "skipping it" in t["note"], t["note"]
+out = d("evallow", "tasks", "2A", "--missing")
+assert "1 task(s) missing 1 input event(s)" in out and "reset-stage 2A --tasks 0" in out, out
+print("OK: by default the task is done, with a warning; tasks --missing lists it")
 print("EVENTS TEST OK")

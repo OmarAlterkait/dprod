@@ -58,9 +58,10 @@ STAGE_DEFAULTS = {
     "outputs": "**/*.h5",
     "id_reader": None,
     "id_reader_options": {},
-    # every output role must hold exactly the task's input events; true: a stage
-    # may drop events (e.g. JAXTPC skipping one it cannot simulate) -> warning only
-    "allow_missing_events": False,
+    # an output role missing some of the task's input events (e.g. JAXTPC skipping
+    # one it cannot simulate): true (default) -> a warning in the task's note, the
+    # task is done (`dprod tasks <stage> --missing` lists them); false -> failure
+    "allow_missing_events": True,
     "strict_events": None,         # obsolete (the check is strict by default); ignored
     "input_roles": None,           # restrict parent file roles passed as {inputs}
     "also_inputs": [],             # ancestor stages whose files are passed as {inputs_<stage>}

@@ -12,7 +12,10 @@ One run_pysupera for all the task's jobs, one output supera_<readout>_jFIRST-LAS
         [reader.jaxtpc_sensor_path=<sensor>]  (pixel)  [extra]
 
 pysupera copies each event's identity (events/job_id, job_event, event_id) from
-the edep-sim files' /dprod/events; the driver checks it against the inputs.
+the edep-sim files' /dprod/events; the driver checks it against the inputs. An
+event JAXTPC skipped (no hits entry) is left out by pysupera and recorded in
+its issues/ group (NO_JAXTPC_ENTRY), so the check expects the events that have
+a JAXTPC entry.
 JAXTPC files are paired with jobs through their entries' ids (see
 idreaders.read_jaxtpc).
 """
@@ -151,7 +154,15 @@ def run(a, exe, split, extra):
     if rc != 0:
         log("run_pysupera failed (exit code %d)" % rc)
         return rc
-    check_ids(out, [e for j in jobs for e in by_job[j]["step"][1]])
+    # an event JAXTPC skipped has no entry: pysupera leaves it out (an issue in
+    # its output), so the output holds the input events that have a hits entry
+    kept = {e for p in set(files["hits"].values()) for e in read_jaxtpc(p, p, {})}
+    events = [e for j in jobs for e in by_job[j]["step"][1]]
+    left_out = [e for e in events if e not in kept]
+    if left_out:
+        log("%d event(s) without a JAXTPC entry left out, e.g. (job %d, event %d)"
+            % ((len(left_out),) + left_out[0]))
+    check_ids(out, [e for e in events if e in kept])
     log("done in %.1f s -> %s (ids checked)" % (time.time() - t0, os.path.basename(out)))
     return 0
 

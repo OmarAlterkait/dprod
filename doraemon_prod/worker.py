@@ -273,8 +273,8 @@ def check_events(per_role, task, allow_missing, logfile=None):
     """Every output role must hold exactly the task's input events.
 
     per_role: {role: {(job, event)}} read from the outputs. Events that are not
-    among the inputs always fail the task; missing ones fail it unless the stage
-    sets allow_missing_events (then: warnings). Returns the warnings."""
+    among the inputs always fail the task; missing ones are warnings, or fail it
+    if the stage sets allow_missing_events: false. Returns the warnings."""
     want = layout.unpack_events(task["expected"]) if task.get("expected") is not None else None
     n_want = len(want) if want is not None else task.get("expected_events")
     warnings, errors = [], []
@@ -295,9 +295,11 @@ def check_events(per_role, task, allow_missing, logfile=None):
             (warnings if allow_missing else errors).append(msg)
     if errors:
         hint = "" if allow_missing else (
-            "\n(the stage dropped events; if that is acceptable for this stage, set"
-            " allow_missing_events: true in its config)")
+            "\n(the stage dropped events and sets allow_missing_events: false)")
         raise TaskFailure("; ".join(errors) + hint + _skip_lines(logfile))
+    why = _skip_lines(logfile).strip()
+    if warnings and why:                 # why they are missing, in the note too
+        warnings.append(why)
     return warnings
 
 
@@ -379,7 +381,8 @@ def run_command(m, task, work, env):
             warnings.append(line)
         outputs.append(o)
 
-    warnings += check_events(per_role, task, sc.get("allow_missing_events"), logfile)
+    # missing events first: the note's first line is what `dprod tasks` shows
+    warnings = check_events(per_role, task, sc.get("allow_missing_events"), logfile) + warnings
     # provenance goes into the outputs of the configured roles (default: all)
     from .provenance import write as write_provenance
     roles = (sc.get("provenance") or {}).get("roles")
