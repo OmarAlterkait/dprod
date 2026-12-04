@@ -192,6 +192,11 @@ assert page_done("edepsim")[0] == 6
 print("OK: 2A outputs unregistered and deleted, tasks new, stage 1 untouched")
 
 # 6. it runs again: new attempts, inputs from stage 1
+c = camp()     # a reset task is new and was submitted before: planned and counted once
+plan = [e["task_id"] for st, _, es in c.plan_advance(["jaxtpc_wire"], recover=True, sync=False,
+                                                     out=lambda m: None) for e in es]
+assert sorted(plan) == [0, 1, 2], plan
+assert c.progress()["retryable"] == 0, c.progress()
 dprod("submit", "2A")
 assert set(states("jaxtpc_wire").values()) == {"submitted"}
 finish("jaxtpc_wire", [0, 1, 2])

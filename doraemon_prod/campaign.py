@@ -592,15 +592,18 @@ class Campaign:
                 continue
             cap = max_queued if max_queued is not None else s["max_queued"]
             n = 0
+            planned = set()   # a reset/cancelled task is both new and recoverable: plan it once
             for recovery in ((False, True) if recover else (False,)):
                 limit = None
                 if cap is not None:
                     limit = max(0, int(cap) - self.n_active(stage) - n)
                     if limit == 0:
                         break
-                entries = self.plan(stage, recovery=recovery, limit=limit)
+                entries = [e for e in self.plan(stage, recovery=recovery)
+                           if e["task_id"] not in planned][:limit]
                 if entries:
                     items.append((stage, recovery, entries))
+                    planned.update(e["task_id"] for e in entries)
                     n += len(entries)
         from .storage import Budget
         return Budget(self).trim(items, out=out)
@@ -702,8 +705,10 @@ class Campaign:
             if not s["enabled"] or s["external"]:
                 continue
             active += self.n_active(stage)
-            ready += len(self.candidates(stage))
-            retry += len(self.candidates(stage, recovery=True))
+            new = {e["task_id"] for e in self.candidates(stage)}
+            ready += len(new)
+            retry += sum(e["task_id"] not in new
+                         for e in self.candidates(stage, recovery=True))
         return {"active": active, "ready": ready, "retryable": retry}
 
     def _web_settings(self):
