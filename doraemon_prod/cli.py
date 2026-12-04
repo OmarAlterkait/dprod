@@ -16,7 +16,7 @@ Run on a login node (needs sbatch/sacct). The campaign is selected with
   dprod move 2A --partition turing --account X   # re-route queued jobs in place
   dprod cancel 1 --queued; dprod submit 1 --partition roma   # or cancel + resubmit
   dprod lookup 123 45                 # files holding job 123 event 45
-  dprod merge-summary                 # per-stage summary HDF5 (job/event/particle tables)
+  dprod merge-summary                 # per-stage summary HDF5 (stage 1: job/event/particle tables)
 """
 
 import argparse
@@ -1140,7 +1140,7 @@ def build_parser():
     p.add_argument("--time")
     p.set_defaults(func=cmd_move)
 
-    p = sub.add_parser("lookup", help="find files containing (job id, event id)")
+    p = sub.add_parser("lookup", help="find files containing (job id, job event)")
     p.add_argument("ids", type=int, nargs="*", metavar="JOB EVENT",
                    help="stage-1 job id and the event's number within the job")
     p.add_argument("--event-id", type=int,

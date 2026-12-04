@@ -26,7 +26,9 @@ Controls and keeps the books for the multi-stage DORAEMON production:
   consecutive job range. Downstream tasks group `merge` consecutive parent
   tasks. Names encode the range, e.g. `edepsim_j000123-000123_step.h5` and
   `jaxtpc_wire_j000120-000124/`.
-* **Seeds**: derived deterministically from `(campaign seed, job id)`. The macro's
+* **Seeds**: derived deterministically from the campaign seed: stage 1's Geant4 and generator
+  seeds from the job id, each task's `{seed}` from (stage, task id), and `{stage_seed}` from the
+  stage alone. The macro's
   `timeRandomSeed` and the ParticleBomb `SEED: -1` (which means clock-based) are replaced. A retry
   reproduces the same events, and `recover --reseed` gives new ones.
 * **Bookkeeping**: `bookkeeping.sqlite` is written *only* by the controller. It lives in the campaign
@@ -470,9 +472,9 @@ If the storage area fills up, running jobs fail, and so does every queued job th
 2. **Log in to an interactive node** (`ssh s3dflogin` → `ssh sdfiana`). This is where `dprod` runs: it needs
    `sbatch`/`sacct`, `apptainer` (for `merge-summary`), and python ≥ 3.6 with PyYAML (the system python3 on sdfiana is fine)
    (`python3 -c "import yaml"`; if that fails, `pip install --user pyyaml`).
-3. **Edit `configs/sites/s3df.yaml`** where marked TODO: `images.stage23` (path of test.sif),
-   `vars.jaxtpc_dir`, the edep-sim/DLPGenerator paths in `env`/`vars`, and the accounts.
-   The GPU profile uses `mli:cider-ml`. Use an account you can charge.
+3. **Check `configs/sites/s3df.yaml`**: `images` (stage1, stage23), `vars.jaxtpc_dir`/`pysupera_dir`,
+   the edep-sim/DLPGenerator paths in `env`/`vars`, and the accounts.
+   The GPU profile uses `neutrino:ml-dev`, the others `mli:nu-ml-dev`. Use an account you can charge.
 4. **Preflight**, which reports every problem at once. It also starts each stage's container here and imports
    what the worker and the stage need (`check_imports` per stage), so an unreadable image or a missing
    `python3`/`jax`/`pysupera` shows up before any submission. `--no-images` skips that part:
@@ -500,7 +502,7 @@ If the storage area fills up, running jobs fail, and so does every queued job th
    * Campaign dir: `/sdf/data/neutrino/doraemon/<campaign>/`. It holds `data/`,
      `summaries/`, `logs/`, `bookkeeping.sqlite`, and `*_summary.h5`.
    * Slurm logs: `/sdf/group/neutrino/doraemon/joblog/<campaign>/<stage>/`.
-   * Provenance: `python3 -m doraemon_prod.provenance <file>`, run inside the test.sif container.
+   * Provenance: `python3 -m doraemon_prod.provenance <file>`, run inside the stage-2/3 container.
 6. **To redo a smoke test**, either delete its campaign directory, or change the `campaign:` tag
    in the config. A tag can't be initialized twice.
 
@@ -518,8 +520,8 @@ merged job's attempt is no longer the current one.
 | dataset | one row per | columns |
 |---|---|---|
 | `/job` | job | job_id, attempt, n_events, start_time (unix), duration_s, node, max_rss_mb, avg_rss_mb, gpu_util_pct, gpu_mem_used_mb (NaN for CPU jobs), seed_geant4, seed_generator, event_start/event_end (fence post into `/event`) |
-| `/event` | event | job_id, event_id, particle_start/particle_end (fence post into `/particle`), num_vertices, num_primaries, num_particles (all Geant4), n_proton, n_pion_charged, n_kaon_charged, n_pion0, n_neutron, n_electron, n_positron, n_muon, n_antimuon, n_photon (primaries), primary_ke_sum [MeV], num_segments |
-| `/particle` | primary particle | job_id, event_id, interaction_id, track_id, pdg, x, y, z [mm], t [ns], E, px, py, pz [MeV] |
+| `/event` | event | job_id, event_id (the Geant4 event number within the job, i.e. `job_event`, not the campaign-unique id), particle_start/particle_end (fence post into `/particle`), num_vertices, num_primaries, num_particles (all Geant4), n_proton, n_pion_charged, n_kaon_charged, n_pion0, n_neutron, n_electron, n_positron, n_muon, n_antimuon, n_photon (primaries), primary_ke_sum [MeV], num_segments |
+| `/particle` | primary particle | job_id, event_id (as in `/event`), interaction_id, track_id, pdg, x, y, z [mm], t [ns], E, px, py, pz [MeV] |
 
 Downstream stages (JAXTPC, and later pysupera) get `<campaign>_<stage>_summary.h5`, which holds a single
 `/job` table with one row per task. `merge-summary` rebuilds it from the workers' JSON summaries every time:
@@ -578,9 +580,11 @@ written by the worker (`doraemon_prod/identity.py`):
   campaign keeps its source's ids: `origin_campaign` names the source).
 * `events/` is in the file's event order (`@order="file"`), in every file: row k is
   the file's k-th `entry_NNNNNN` by entry number (an event JAXTPC skipped leaves a
-  gap in the entry numbers, and no row). That order is also (job_id, job_event)
-  order: the worker fails a task whose output holds its events in any other order. JAXTPC and pysupera read the stage-1
-  (edep-sim step and mctruth) table and copy every event's three ids into their own
+  gap in the entry numbers, and no row), or row k of its own event table (pysupera's
+  `events/`). That order is also (job_id, job_event)
+  order: the worker fails a task whose output holds its events in any other order. JAXTPC
+  (from the edep-sim step files) and pysupera (from the mctruth files) read the stage-1
+  `/dprod/events` table and copy every event's three ids into their own
   output (JAXTPC: attributes of each `entry_NNNNNN`; pysupera 4.1:
   `events/{job_id,job_event,event_id}`).
 * `dprod audit FILE ...` prints it, a provenance summary (stage chain, software
@@ -653,11 +657,10 @@ the output was made from, so a file carries the whole chain back to the generato
   _blobs/<sha256>         the texts; files/<name> are hard links, so identical texts are stored once
 ```
 
-* A stage block can hold several task blocks. For example, a stage-3 file merging jobs 0–3
-  holds `edepsim/j000000-000000` … `j000003-000003`, plus the one or two `jaxtpc_wire`
-  task blocks that processed those jobs. A JAXTPC sensor file holds exactly one
-  `edepsim` block, the one for its own source job. The upstream blocks are chosen by the jobs actually
-  present in the output file.
+* A stage block can hold several task blocks. For example, with the 1M campaign's `merge: 5`, a
+  JAXTPC sensor file of jobs 0–4 holds `edepsim/j000000-000000` … `j000004-000004`, and the
+  stage-3 file made from it holds those plus the `jaxtpc_wire/j000000-000004` task block. The
+  upstream blocks are chosen by the jobs actually present in the output file.
 * Text is deduplicated within a file: a large GDML shared by N merged jobs is stored once. The
   per-job macro and generator YAML differ because each contains that job's seeds.
 * **Container:** every task block records the image it actually ran in, as seen from inside the job. That's the image
@@ -668,8 +671,8 @@ the output was made from, so a file carries the whole chain back to the generato
 * **Stage 1 (edep-sim)** gets these automatically: the geometry, the macro and the generator YAML *as
   executed* (with the per-job seeds and run id), and the edep-sim binary. Source checkouts
   come from the stage's `provenance.software` (`{edepsim_dir}`, `{dlpgen_dir}` in the site config).
-* **Downstream stages** list what to record in the campaign config. For JAXTPC it goes into the sensor files
-  only (`step_deposit/`, `hits/` get none):
+* **Downstream stages** list what to record in the campaign config. `provenance.roles` names the output
+  roles that get it (the production configs give it to JAXTPC's sensor, hits and step_deposit files):
 
   ```yaml
   vars:                                    # shared by command and provenance
@@ -677,13 +680,13 @@ the output was made from, so a file carries the whole chain back to the generato
     production_config: "{jaxtpc_dir}/config/production_cubic_wireplane_doraemon_300micro.yaml"
   command: ... --config {detector_config} --production-config {production_config} ...
   provenance:
-    roles: [sensor]                        # omit = every output file
+    roles: [sensor, hits, step_deposit]    # omit = every output file
     files: {detector_config: "{detector_config}", production_config: "{production_config}"}
     software: {JAXTPC: "{jaxtpc_dir}"}
   ```
   A listed file that doesn't exist fails the task, so provenance is never silently incomplete. A
   downstream stage finds its parents' provenance in the parent files of the parent's
-  `provenance.roles` (e.g. stage 3 reads it from the JAXTPC sensor files).
+  `provenance.roles` (e.g. stage 3 reads it from the JAXTPC files of those roles).
 
 The dictionary encoding: dict → group, scalar → attribute, list of numbers or strings → array attribute,
 list of dicts → subgroups `0`, `1`, …, and None → empty attribute. The raw text is always stored too.
@@ -691,9 +694,9 @@ To read it back:
 
 ```python
 from doraemon_prod.provenance import read_provenance, task_blocks
-p = read_provenance("sim_wire_sensor_0000_00.h5")
+p = read_provenance("sim_wire_sensor_jaxtpc_wire_j000000-000004.h5")
 p["stages"]                                   # ['edepsim', 'jaxtpc_wire']
-(e,) = task_blocks(p, "edepsim")              # the edep-sim job this file came from
+e = task_blocks(p, "edepsim")[0]              # one block per edep-sim job in this file
 e["seeds"], e["files"]["geometry"], e["config"]["generator_config"]["Generator1"]
 task_blocks(p, "jaxtpc_wire")[0]["config"]["detector_config"]
 ```

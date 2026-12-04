@@ -19,7 +19,8 @@ Written by the worker into every HDF5 output, of every stage and role:
                         @order  "file": row k is the file's k-th event (its
                                 k-th entry_NNNNNN by entry number, or row k of
                                 its own event table); always "file" (files
-                                written before dprod 0.x may say "sorted")
+                                written by earlier dprod versions may say
+                                "sorted": rows sorted by event_id)
 
 `python3 -m doraemon_prod.identity dump <file.h5> ...` prints the identity
 (plus a provenance summary) as JSON; `dprod audit` shows it and checks it

@@ -7,7 +7,9 @@ Identifiers
 * job id   : 0-indexed integer, one per stage-1 (edep-sim) task. It is written
              into the edep-sim output as the Geant4 run_id and carried through
              every downstream stage.
-* event id : 0-indexed Geant4 event number within a job.
+* job event: 0-indexed Geant4 event number within a job (the Geant4
+             event_id; dprod's campaign-unique event id is
+             job_id * events_per_job + job_event, see identity.py).
 * task     : one unit of work at a given stage (= one slurm array element).
              Every task covers a consecutive, inclusive job range
              [first_job, last_job]. Stage-1 tasks cover exactly one job and

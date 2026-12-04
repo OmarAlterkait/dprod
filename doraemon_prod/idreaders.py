@@ -1,11 +1,11 @@
-"""Extract (job_id, event_id) pairs from output files (worker side, needs h5py).
+"""Extract (job_id, job_event) pairs from output files (worker side, needs h5py).
 
-Each reader takes (path, rel_path, options) and returns [(job_id, event_id)] in
+Each reader takes (path, rel_path, options) and returns [(job_id, job_event)] in
 the file's event order: row k is the file's k-th event (its k-th entry_NNNNNN by
 entry number, or row k of its event table). /dprod/events is written in that
-order. read_ids() gives {job_id: [event_id, ...]}. A reader must raise
+order. read_ids() gives {job_id: [job_event, ...]}. A reader must raise
 IdReadError if the ids cannot be determined unambiguously: a file whose events
-cannot be traced back to (job id, event id) is a failed output.
+cannot be traced back to (job id, job event) is a failed output.
 
 Register new formats in READERS.
 """
@@ -21,7 +21,7 @@ def _h5():
 
 
 def collect(pairs):
-    """{job_id: [event_id, ...] sorted} of (job_id, event_id) pairs."""
+    """{job_id: [job_event, ...] sorted} of (job_id, job_event) pairs."""
     out = {}
     for j, e in pairs:
         out.setdefault(int(j), []).append(int(e))
@@ -128,12 +128,12 @@ READERS = {
 
 
 def read_ids(reader, path, rel_path, options=None):
-    """{job_id: [event_id, ...]} of a file (see read_pairs)."""
+    """{job_id: [job_event, ...]} of a file (see read_pairs)."""
     return collect(read_pairs(reader, path, rel_path, options))
 
 
 def read_pairs(reader, path, rel_path, options=None):
-    """[(job_id, event_id)] of a file, in its event order."""
+    """[(job_id, job_event)] of a file, in its event order."""
     if reader not in READERS:
         raise IdReadError("unknown id_reader %r (known: %s)" % (reader, ", ".join(READERS)))
     try:
