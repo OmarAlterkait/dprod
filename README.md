@@ -24,7 +24,7 @@ Controls and keeps the books for the multi-stage DORAEMON production:
   and JAXTPC and pysupera copy each event's ids from their input.
 * **Task**: one unit of work at a stage, which is one slurm array element. A task covers a
   consecutive job range. Downstream tasks group `merge` consecutive parent
-  tasks. Names encode the range, e.g. `edepsim_j000123-000123.h5` and
+  tasks. Names encode the range, e.g. `edepsim_j000123-000123_step.h5` and
   `jaxtpc_wire_j000120-000124/`.
 * **Seeds**: derived deterministically from `(campaign seed, job id)`. The macro's
   `timeRandomSeed` and the ParticleBomb `SEED: -1` (which means clock-based) are replaced. A retry
