@@ -33,7 +33,7 @@ import h5py
 import numpy as np
 
 from ..idreaders import IdReadError, read_jaxtpc
-from ..layout import JOB_DIGITS
+from ..layout import JOB_DIGITS, parse_job_range
 
 
 def log(msg):
@@ -41,13 +41,21 @@ def log(msg):
 
 
 def index_jaxtpc(dirs, roles):
-    """{role: {job_id: path}} for the JAXTPC files under the given task dirs
-    (a file holding several jobs is the file of each of them)."""
+    """{role: {job_id: path}} for the JAXTPC files under the given task dirs.
+    A dprod task dir (name ..._jFIRST-LAST) holds one file per role, the file of
+    every job of its range, also of a job JAXTPC skipped wholly (no entries);
+    for other dirs, the jobs of a file are those its entries name."""
     out = {r: {} for r in roles}
     for d in dirs:
+        rng = parse_job_range(os.path.basename(os.path.normpath(d)))
         for role in roles:
-            for p in sorted(glob.glob(os.path.join(d, role, "**", "*.h5"), recursive=True)):
-                for job in sorted({j for j, _ in read_jaxtpc(p, os.path.relpath(p, d), {})}):
+            paths = sorted(glob.glob(os.path.join(d, role, "**", "*.h5"), recursive=True))
+            if rng is not None and len(paths) > 1:
+                raise IdReadError("%s: %d %s files, expected one" % (d, len(paths), role))
+            for p in paths:
+                jobs = (range(rng[0], rng[1] + 1) if rng is not None else
+                        sorted({j for j, _ in read_jaxtpc(p, os.path.relpath(p, d), {})}))
+                for job in jobs:
                     if job in out[role]:
                         raise IdReadError("job %d has two %s files: %s, %s" % (
                             job, role, out[role][job], p))

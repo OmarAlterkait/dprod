@@ -49,6 +49,12 @@ except TaskFailure as e:
     assert "allow_missing_events: false" in str(e), e
 w = check_events({"sensor": full, "hits": full - {(1, 2)}}, task, True)
 assert w == ["role hits is missing 1 of 4 input event(s): (job 1, event 2)"], w
+for allow in (False, True):          # a role with none of its inputs: a failure (retry)
+    try:
+        check_events({"sensor": full, "hits": set()}, task, allow)
+        raise AssertionError("a role without events was accepted")
+    except TaskFailure as e:
+        assert "role hits has none of the 4 input event(s)" in str(e), e
 # manifests from before the event sets: counts only
 assert check_events({"s": full}, {"expected_events": 4}, False) == []
 try:

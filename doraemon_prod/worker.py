@@ -273,8 +273,9 @@ def check_events(per_role, task, allow_missing, logfile=None):
     """Every output role must hold exactly the task's input events.
 
     per_role: {role: {(job, event)}} read from the outputs. Events that are not
-    among the inputs always fail the task; missing ones are warnings, or fail it
-    if the stage sets allow_missing_events: false. Returns the warnings."""
+    among the inputs always fail the task, and so does a role with none of them;
+    missing ones are warnings, or fail it if the stage sets allow_missing_events:
+    false. Returns the warnings."""
     want = layout.unpack_events(task["expected"]) if task.get("expected") is not None else None
     n_want = len(want) if want is not None else task.get("expected_events")
     warnings, errors = [], []
@@ -289,7 +290,10 @@ def check_events(per_role, task, allow_missing, logfile=None):
         if extra:
             errors.append("role %s has %d event(s) that are not among the task's inputs: %s"
                           % (role, len(extra), _pairs_text(extra)))
-        if missing:
+        if missing and not got:
+            # nothing at all: a broken node or config, not skipped events -> retry
+            errors.append("role %s has none of the %d input event(s)" % (role, n_want))
+        elif missing:
             msg = "role %s is missing %d of %d input event(s)%s" % (
                 role, len(missing), n_want, ": " + _pairs_text(missing) if want is not None else "")
             (warnings if allow_missing else errors).append(msg)

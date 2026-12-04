@@ -1057,8 +1057,9 @@ class Campaign:
         select = {st: None for st in stages}
         if task_ids is not None:
             rows = D.tasks(self.con, stage, task_ids=task_ids)
-            if not rows:
-                raise CampaignError("stage %s has no task %s" % (stage, ",".join(map(str, task_ids))))
+            unknown = sorted(set(task_ids) - {r["task_id"] for r in rows})
+            if unknown:
+                raise CampaignError("stage %s has no task %s" % (stage, _span(unknown)))
             ranges = [(r["first_job"], r["last_job"]) for r in rows]
             select[stage] = sorted(r["task_id"] for r in rows)
             for st in stages[1:]:
@@ -1093,24 +1094,27 @@ class Campaign:
     def missing_events(self, stage):
         """Done tasks of a downstream stage that dropped events: [(task row, n_inputs,
         n_kept)], n_kept the events of its output role holding the fewest. The inputs
-        are the parent's files of the task's jobs (its input_roles), as in _task_entry."""
+        are the parent's events of the task's jobs (its input_roles), as in _task_entry.
+        Two aggregate queries, whatever the number of tasks."""
         s = self.cfg["stages"][stage]
         if not s["parent"]:
             return []
+        q = ("SELECT e.job_id, COUNT(DISTINCT e.event_id) FROM events e JOIN files f"
+             " ON f.id = e.file_id WHERE f.stage = ?")
+        args = [s["parent"]]
+        if s["input_roles"]:
+            q += " AND f.role IN (%s)" % ",".join("?" * len(s["input_roles"]))
+            args += list(s["input_roles"])
+        per_job = dict(self.con.execute(q + " GROUP BY e.job_id", args).fetchall())
+        kept = {}
+        for tid, n in self.con.execute(
+                "SELECT f.task_id, COUNT(*) FROM events e JOIN files f ON f.id = e.file_id"
+                " WHERE f.stage = ? GROUP BY f.task_id, f.role", (stage,)):
+            kept[tid] = min(n, kept.get(tid, n))
         out = []
         for t in D.tasks(self.con, stage, [D.DONE]):
-            q = ("SELECT COUNT(*) FROM (SELECT DISTINCT e.job_id, e.event_id FROM events e"
-                 " JOIN files f ON f.id = e.file_id WHERE f.stage = ? AND f.first_job >= ?"
-                 " AND f.last_job <= ?")
-            args = [s["parent"], t["first_job"], t["last_job"]]
-            if s["input_roles"]:
-                q += " AND f.role IN (%s)" % ",".join("?" * len(s["input_roles"]))
-                args += list(s["input_roles"])
-            n_in = self.con.execute(q + ")", args).fetchone()[0]
-            kept = [r[0] for r in self.con.execute(
-                "SELECT COUNT(*) FROM events e JOIN files f ON f.id = e.file_id"
-                " WHERE f.stage = ? AND f.task_id = ? GROUP BY f.role", (stage, t["task_id"]))]
-            n_kept = min(kept) if kept else 0
+            n_in = sum(per_job.get(j, 0) for j in range(t["first_job"], t["last_job"] + 1))
+            n_kept = kept.get(t["task_id"], 0)
             if n_kept < n_in:
                 out.append((t, n_in, n_kept))
         return out

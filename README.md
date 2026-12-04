@@ -274,7 +274,8 @@ bin/dprod submit 3B                     # or let watch / dprod-cron pick the tas
 A downstream stage may drop an event and still succeed: JAXTPC skips an event it cannot simulate (a capacity
 overflow, logged as `[SKIP ...]` and in its overflow CSV) and exits 0. By default that task is **done**: the
 missing events are a warning in its note (with the log's `[SKIP ...]` lines), the bookkeeping holds only the
-events it kept, and the stages below expect only those. pysupera leaves out an event that has no JAXTPC entry
+events it kept, and the stages below expect only those (a task that kept no event at all fails instead, so
+`recover` retries it). pysupera leaves out an event that has no JAXTPC entry
 and records it in its `issues/` group (`NO_JAXTPC_ENTRY`, see [Issues a stage recorded](#issues-a-stage-recorded)).
 Nothing fails; wire and pixel are independent (an event may be in one and not the other).
 
@@ -766,7 +767,8 @@ JAXTPC measure that pool, not actual use, unless `XLA_PYTHON_CLIENT_PREALLOCATE=
   stage 1 must hold exactly events `0..N-1` of its job; downstream files must stay within the task's job range and have no duplicates.
 * **Every output role must hold the task's input events, and no others.** The controller gives each task the
   `(job, event)` set of its inputs; after the command, the worker compares every role's events (e.g. JAXTPC
-  sensor, step_deposit, hits) with it. An event that is not among the inputs always fails the task. An event
+  sensor, step_deposit, hits) with it. An event that is not among the inputs always fails the task, and so
+  does a role holding none of the input events (a broken node or config: `recover` retries it). An event
   missing from a role (JAXTPC skipping one it cannot simulate: a handled `RuntimeError`, exit 0) is a
   warning by default: the task is done, its note lists the missing events and the stage log's lines that
   mention skipping (`[SKIP ...]`), and its downstream tasks expect only the events it kept. `dprod tasks

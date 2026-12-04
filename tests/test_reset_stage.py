@@ -209,6 +209,8 @@ finish("supera_wire", [0, 1, 2])
 open(camp().merged_summary_path("jaxtpc_wire"), "w").write("summary")
 task1 = os.path.join(CDIR, "data", "jaxtpc_wire", "j000000", "jaxtpc_wire_j000002-000003")
 assert os.path.isdir(task1)
+out = dprod("reset-stage", "2A", "--tasks", "1,7", "--dry-run", rc=1)    # no task 7: refused
+assert "has no task 7" in out, out
 out = dprod("reset-stage", "2A", "--tasks", "1", "--dry-run")
 assert "jaxtpc_wire        1 task(s) back to 'new' (abandoned ones stay abandoned): 1" in out, out
 assert "supera_wire        1 task(s) back to 'new' (abandoned ones stay abandoned): 1" in out, out
