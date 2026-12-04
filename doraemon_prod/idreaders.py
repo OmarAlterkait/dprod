@@ -1,8 +1,11 @@
 """Extract (job_id, event_id) pairs from output files (worker side, needs h5py).
 
-Each reader takes (path, rel_path, options) and returns {job_id: [event_id, ...]}.
-It must raise IdReadError if the ids cannot be determined unambiguously: a file
-whose events cannot be traced back to (job id, event id) is a failed output.
+Each reader takes (path, rel_path, options) and returns [(job_id, event_id)] in
+the file's event order: row k is the file's k-th event (its k-th entry_NNNNNN by
+entry number, or row k of its event table). /dprod/events is written in that
+order. read_ids() gives {job_id: [event_id, ...]}. A reader must raise
+IdReadError if the ids cannot be determined unambiguously: a file whose events
+cannot be traced back to (job id, event id) is a failed output.
 
 Register new formats in READERS.
 """
@@ -17,7 +20,8 @@ def _h5():
     return h5py
 
 
-def _collect(pairs):
+def collect(pairs):
+    """{job_id: [event_id, ...] sorted} of (job_id, event_id) pairs."""
     out = {}
     for j, e in pairs:
         out.setdefault(int(j), []).append(int(e))
@@ -41,9 +45,7 @@ def read_event_table(path, rel_path, options):
         if ds not in f:
             raise IdReadError("%s: no dataset %s" % (rel_path, ds))
         table = f[ds][:]
-    if len(table) == 0:
-        return {}
-    return _collect(zip(table[jf], table[ef]))
+    return [(int(j), int(e)) for j, e in zip(table[jf], table[ef])]
 
 
 def read_jaxtpc(path, rel_path, options):
@@ -59,15 +61,15 @@ def read_jaxtpc(path, rel_path, options):
         if fmt is None or int(fmt) != 3:
             raise IdReadError("%s: JAXTPC format_version %s, expected 3" % (rel_path, fmt))
         pairs = []
-        for k in f.keys():
-            if not k.startswith("entry_"):
-                continue
+        # entry number order (a skipped event leaves a gap, not a renumbering)
+        for k in sorted((k for k in f.keys() if k.startswith("entry_")),
+                        key=lambda k: int(k[len("entry_"):])):
             a = f[k].attrs
             if "job_id" not in a or "job_event" not in a:
                 raise IdReadError("%s: %s has no job_id/job_event (input without /dprod?)"
                                   % (rel_path, k))
             pairs.append((int(a["job_id"]), int(a["job_event"])))
-    return _collect(pairs)
+    return pairs
 
 
 def read_pysupera(path, rel_path, options):
@@ -81,7 +83,7 @@ def read_pysupera(path, rel_path, options):
         evs = f["events/job_event"][:]
     if n is not None and not len(jobs) == len(evs) == n:
         raise IdReadError("%s: id arrays do not match n_events=%d" % (rel_path, n))
-    return _collect(zip(jobs, evs))
+    return [(int(j), int(e)) for j, e in zip(jobs, evs)]
 
 
 def read_issues(path, n_first=3):
@@ -119,16 +121,23 @@ def describe_issues(rel_path, issues):
 
 READERS = {
     "edepsim": read_event_table,
+    "event_table": read_event_table,   # a stage writing its own event/geant4-style table (GOOP)
     "jaxtpc": read_jaxtpc,
     "pysupera": read_pysupera,
 }
 
 
 def read_ids(reader, path, rel_path, options=None):
+    """{job_id: [event_id, ...]} of a file (see read_pairs)."""
+    return collect(read_pairs(reader, path, rel_path, options))
+
+
+def read_pairs(reader, path, rel_path, options=None):
+    """[(job_id, event_id)] of a file, in its event order."""
     if reader not in READERS:
         raise IdReadError("unknown id_reader %r (known: %s)" % (reader, ", ".join(READERS)))
     try:
-        return READERS[reader](path, rel_path, options or {})
+        return list(READERS[reader](path, rel_path, options or {}))
     except IdReadError:
         raise
     except Exception as e:  # unreadable/corrupt file

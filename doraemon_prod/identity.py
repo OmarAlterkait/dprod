@@ -16,11 +16,10 @@ Written by the worker into every HDF5 output, of every stage and role:
     events/event_id     (n_events,) int64  job_id * events_per_job + job_event:
                                     unique within the origin campaign, so
                                     (origin_campaign, event_id) names an event
-                        @order  "file": row i is the file's event i (stage 1,
-                                where downstream stages read the ids from);
-                                "sorted": sorted by event_id (other stages:
-                                which entry is which event is in the stage's
-                                own format, e.g. JAXTPC entry attributes)
+                        @order  "file": row k is the file's k-th event (its
+                                k-th entry_NNNNNN by entry number, or row k of
+                                its own event table); always "file" (files
+                                written before dprod 0.x may say "sorted")
 
 `python3 -m doraemon_prod.identity dump <file.h5> ...` prints the identity
 (plus a provenance summary) as JSON; `dprod audit` shows it and checks it
@@ -47,11 +46,11 @@ def split_event_id(eid, events_per_job):
     return divmod(int(eid), int(events_per_job))
 
 
-def write(path, m, task, role, pairs, order="sorted"):
-    """Write /dprod into `path`. pairs: [(job_id, job_event)] -- in the file's
-    event order for order="file" (stage 1), any order for "sorted". Replaces an
-    existing /dprod (a retried attempt). No-op for manifests from before
-    identities (no "identity" entry)."""
+def write(path, m, task, role, pairs):
+    """Write /dprod into `path`. pairs: [(job_id, job_event)] in the file's
+    event order (row k = the file's k-th event). Replaces an existing /dprod
+    (a retried attempt). No-op for manifests from before identities (no
+    "identity" entry)."""
     import h5py
     import numpy as np
     info = m.get("identity")
@@ -59,8 +58,6 @@ def write(path, m, task, role, pairs, order="sorted"):
         return False
     epj = int(info["events_per_job"])
     pairs = [(int(j), int(e)) for j, e in pairs]
-    if order == "sorted":
-        pairs.sort()
     job = np.array([p[0] for p in pairs], dtype=np.int64)
     jev = np.array([p[1] for p in pairs], dtype=np.int64)
     with h5py.File(path, "a") as f:
@@ -78,17 +75,24 @@ def write(path, m, task, role, pairs, order="sorted"):
         for k, v in attrs.items():
             g.attrs[k] = v
         ev = g.create_group("events")
-        ev.attrs["order"] = order
+        ev.attrs["order"] = "file"         # what readers check (pimm-data)
         ev.create_dataset("job_id", data=job)
         ev.create_dataset("job_event", data=jev)
         ev.create_dataset("event_id", data=job * epj + jev)
-        if order == "file":
-            # files with one group per event (step, mctruth): the ids on each entry too
-            for i, (j, e) in enumerate(pairs):
-                k = "entry_%06d" % i
-                if k in f:
-                    f[k].attrs.update(dict(job_id=j, job_event=e, event_id=j * epj + e))
     return True
+
+
+def write_entry_ids(path, m, pairs):
+    """Stage 1: put each event's ids on its entry_NNNNNN group too (edep-sim
+    writes entry i for event-table row i). pairs as for write()."""
+    import h5py
+    epj = int(m["identity"]["events_per_job"])
+    with h5py.File(path, "a") as f:
+        for i, (j, e) in enumerate(pairs):
+            k = "entry_%06d" % i
+            if k in f:
+                j, e = int(j), int(e)
+                f[k].attrs.update(dict(job_id=j, job_event=e, event_id=j * epj + e))
 
 
 def _version():

@@ -576,10 +576,13 @@ written by the worker (`doraemon_prod/identity.py`):
 * `event_id = job_id * events_per_job + job_event` is unique within the
   **origin campaign**, the one whose stage 1 generated the events (a derived
   campaign keeps its source's ids: `origin_campaign` names the source).
-* In stage-1 (edep-sim step and mctruth) files `events/` is in the file's event order: JAXTPC and
-  pysupera read it from there and copy every event's three ids into their own
+* `events/` is in the file's event order (`@order="file"`), in every file: row k is
+  the file's k-th `entry_NNNNNN` by entry number (an event JAXTPC skipped leaves a
+  gap in the entry numbers, and no row). That order is also (job_id, job_event)
+  order: the worker fails a task whose output holds its events in any other order. JAXTPC and pysupera read the stage-1
+  (edep-sim step and mctruth) table and copy every event's three ids into their own
   output (JAXTPC: attributes of each `entry_NNNNNN`; pysupera 4.1:
-  `events/{job_id,job_event,event_id}`). In other files it is sorted by `event_id`.
+  `events/{job_id,job_event,event_id}`).
 * `dprod audit FILE ...` prints it, a provenance summary (stage chain, software
   commits), and checks the file against its campaign's bookkeeping: registered,
   same events, latest attempt. Exit code 0 only if all is consistent. Where h5py

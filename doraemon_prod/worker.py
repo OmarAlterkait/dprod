@@ -32,7 +32,7 @@ import time
 import traceback
 
 from . import layout
-from .idreaders import IdReadError, describe_issues, read_ids, read_issues
+from .idreaders import IdReadError, collect, describe_issues, read_issues, read_pairs
 
 EDEPSIM_LOG_ERRORS = (
     "COMMAND NOT FOUND",
@@ -165,21 +165,20 @@ def run_edepsim(m, task, work, env):
     if missing:
         raise TaskFailure("edep-sim did not write %s (does the macro set"
                           " /edep/db/set/stepTruth true?)" % ", ".join(missing))
-    all_ids = {r: read_ids("edepsim", p, os.path.basename(p)) for r, p in files.items()}
-    ids = all_ids["step"]
-    if all_ids["mctruth"] != ids:
+    pairs = {r: read_pairs("edepsim", p, os.path.basename(p)) for r, p in files.items()}
+    ids = collect(pairs["step"])
+    if pairs["mctruth"] != pairs["step"]:
         raise TaskFailure("step and mctruth hold different events")
     out = files["mctruth"]
     if list(ids) != [job]:
         raise TaskFailure("output run_id(s) %s != job id %d" % (sorted(ids), job))
     if ids[job] != list(range(n_ev)):
         raise TaskFailure("expected events 0..%d, found %d events" % (n_ev - 1, len(ids[job])))
-    # the events' identity, in file order: downstream stages copy it from here
-    import h5py
-    with h5py.File(out, "r") as f:
-        t = f["event/geant4"][:]
+    # the events' identity (downstream stages copy it from here), also on each entry
+    from .identity import write_entry_ids
     for role, p in files.items():
-        _write_identity(p, m, task, role, list(zip(t["run_id"], t["event_id"])), order="file")
+        _write_identity(p, m, task, role, pairs[role])
+        write_entry_ids(p, m, pairs[role])
 
     from .provenance import write as write_provenance
     fmt = template_vars(m, task, work, work)
@@ -209,11 +208,11 @@ def run_edepsim(m, task, work, env):
     return res, []
 
 
-def _write_identity(path, m, task, role, pairs, order="sorted"):
-    """/dprod: campaign, stage, task and the events' ids (see identity.py)."""
+def _write_identity(path, m, task, role, pairs):
+    """/dprod: campaign, stage, task and the events' ids, in file order (see identity.py)."""
     from .identity import write
     try:
-        write(path, m, task, role, pairs, order=order)
+        write(path, m, task, role, pairs)
     except Exception as e:
         raise TaskFailure("could not write /dprod into %s: %s: %s" % (
             os.path.basename(path), type(e).__name__, e))
@@ -349,9 +348,12 @@ def run_command(m, task, work, env):
     for p in paths:
         rel = os.path.relpath(p, outdir)
         try:
-            ids = read_ids(sc["id_reader"], p, rel, sc.get("id_reader_options"))
+            pairs = read_pairs(sc["id_reader"], p, rel, sc.get("id_reader_options"))
+            ids = collect(pairs)
         except IdReadError as e:
             raise TaskFailure("id extraction failed: %s" % e)
+        if pairs != sorted(pairs):
+            raise TaskFailure("%s: events not in (job, event) order" % rel)
         bad = [j for j in ids if not task["first_job"] <= j <= task["last_job"]]
         if bad:
             raise TaskFailure("%s contains job ids %s outside task range %d-%d" % (
@@ -365,7 +367,7 @@ def run_command(m, task, work, env):
                 n.add((j, e))
         o = {"local": p, "rel": "%s/%s" % (dest, rel), "role": role, "events": ids}
         if p.endswith(".h5"):
-            _write_identity(p, m, task, role, [(j, e) for j, evs in ids.items() for e in evs])
+            _write_identity(p, m, task, role, pairs)
         # what the stage noticed but did not stop for (pysupera's issues/ group)
         try:
             o["issues"] = read_issues(p) if p.endswith(".h5") else None

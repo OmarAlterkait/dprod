@@ -44,7 +44,7 @@ def index_jaxtpc(dirs, roles):
     for d in dirs:
         for role in roles:
             for p in sorted(glob.glob(os.path.join(d, role, "**", "*.h5"), recursive=True)):
-                for job in read_jaxtpc(p, os.path.relpath(p, d), {}):
+                for job in sorted({j for j, _ in read_jaxtpc(p, os.path.relpath(p, d), {})}):
                     if job in out[role]:
                         raise IdReadError("job %d has two %s files: %s, %s" % (
                             job, role, out[role][job], p))

@@ -99,7 +99,8 @@ with h5py.File(p, "a") as f:
 m = {"identity": {"events_per_job": 200, "origin_campaign": "c"}, "campaign": "c",
      "stage": "edepsim", "stage_config": {}}
 task = {"task_id": 7, "attempt": 1, "first_job": 7, "last_job": 7}
-assert identity.write(p, m, task, "step", [(7, 0), (7, 1), (7, 2)], order="file")
+assert identity.write(p, m, task, "step", [(7, 0), (7, 1), (7, 2)])
+identity.write_entry_ids(p, m, [(7, 0), (7, 1), (7, 2)])
 with h5py.File(p, "r") as f:
     assert [int(f["entry_%06d" % i].attrs["event_id"]) for i in range(3)] == [1400, 1401, 1402]
     assert int(f["entry_000002"].attrs["job_event"]) == 2

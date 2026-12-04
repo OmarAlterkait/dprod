@@ -41,7 +41,7 @@ def edepsim_file(path, job, n=EPJ, m=None, task=None):
         t["run_id"], t["event_id"] = job, np.arange(n)
         f["event/geant4"] = t
     if m is not None:
-        I.write(path, m, task, "edepsim", list(zip(t["run_id"], t["event_id"])), order="file")
+        I.write(path, m, task, "edepsim", list(zip(t["run_id"], t["event_id"])))
 
 
 def manifest(stage="edepsim", alias="1"):
@@ -74,7 +74,7 @@ SRCS = ["/x/edepsim_j000006-000006_step.h5", "/x/edepsim_j000007-000007_step.h5"
 m = os.path.join(ROOT, "hits_merged.h5")
 jaxtpc_file(m, SRCS, [dict(source_index=k, source_event_idx=e, job_id=6 + k, job_event=e,
                            event_id=(6 + k) * EPJ + e) for k in (0, 1) for e in range(EPJ)])
-assert read_jaxtpc(m, "hits_merged.h5", {}) == {6: [0, 1, 2], 7: [0, 1, 2]}
+assert read_jaxtpc(m, "hits_merged.h5", {}) == [(6, 0), (6, 1), (6, 2), (7, 0), (7, 1), (7, 2)]
 # an entry without dprod ids (input without /dprod), or another format version: refused
 for name, version, entries, msg in (
         ("hits_noids.h5", 3, [dict(source_index=0, source_event_idx=0, event_id=0)], "no job_id/job_event"),
@@ -99,7 +99,7 @@ def supera_file(path, cols):
 
 s41 = os.path.join(ROOT, "s41.h5")
 supera_file(s41, {"job_id": [6, 6, 7], "job_event": [0, 1, 0], "event_id": [18, 19, 21]})
-assert read_pysupera(s41, "s41.h5", {}) == {6: [0, 1], 7: [0]}
+assert read_pysupera(s41, "s41.h5", {}) == [(6, 0), (6, 1), (7, 0)]
 s40 = os.path.join(ROOT, "s40.h5")
 supera_file(s40, {"job_id": [6, 6], "event_id": [0, 1]})
 try:
