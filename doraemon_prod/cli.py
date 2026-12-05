@@ -733,9 +733,11 @@ def cmd_tasks(a):
     stage = C.resolve_stage(c.cfg, a.stage)
     statuses = a.status.split(",") if a.status else None
     ids = parse_ids(a.tasks)
-    if a.missing:            # done tasks whose outputs lack some of their input events
-        missing = c.missing_events(stage)
-        ids = [t["task_id"] for t, _, _ in missing if ids is None or t["task_id"] in ids]
+    if a.reason and not a.missing:
+        raise CampaignError("--reason goes with --missing")
+    if a.missing:            # done tasks that skipped some of their input events
+        missing = c.missing_events(stage, a.reason)
+        ids = [t["task_id"] for t, _ in missing if ids is None or t["task_id"] in ids]
     def f(v, fmt):
         return fmt % v if v is not None else "-"
     print("%6s  %-34s %-10s %4s %6s %8s %8s %8s %6s %8s  %s" % (
@@ -752,9 +754,15 @@ def cmd_tasks(a):
             f(g("gpu_mem_used_mb"), "%.0f"),
             (t["note"] or "").splitlines()[0][:60] if t["note"] else ""))
     if a.missing:
-        n = sum(n_in - n_kept for t, n_in, n_kept in missing if t["task_id"] in ids)
-        print("%d task(s) missing %d input event(s) in total%s" % (
-            len(ids), n, "; to run them (and the stages below) again: dprod reset-stage %s"
+        by_reason = {}
+        for t, rs in missing:
+            if t["task_id"] in ids:
+                for r, n in rs.items():
+                    by_reason[r] = by_reason.get(r, 0) + n
+        print("%d task(s) skipped %d input event(s) in total%s%s" % (
+            len(ids), sum(by_reason.values()),
+            " (%s)" % ", ".join("%s=%d" % kv for kv in sorted(by_reason.items())) if by_reason else "",
+            "; to run them (and the stages below) again: dprod reset-stage %s"
             " --tasks %s" % (a.stage, ",".join(map(str, ids))) if ids else ""))
 
 
@@ -1121,7 +1129,9 @@ def build_parser():
     p.add_argument("--status", help="comma-separated statuses")
     p.add_argument("--tasks")
     p.add_argument("--missing", action="store_true",
-                   help="only done tasks whose outputs lack some of their input events")
+                   help="only done tasks that skipped some of their input events")
+    p.add_argument("--reason",
+                   help="with --missing: only tasks that skipped events for this reason")
     p.set_defaults(func=cmd_tasks)
 
     p = sub.add_parser("mark", help="manually set task status")

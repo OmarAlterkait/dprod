@@ -273,18 +273,22 @@ bin/dprod submit 3B                     # or let watch / dprod-cron pick the tas
 
 ### Events a stage skipped: finding the tasks and running them again
 
-A downstream stage may drop an event and still succeed: JAXTPC skips an event it cannot simulate (a capacity
-overflow, logged as `[SKIP ...]` and in its overflow CSV) and exits 0. By default that task is **done**: the
-missing events are a warning in its note (with the log's `[SKIP ...]` lines), the bookkeeping holds only the
-events it kept, and the stages below expect only those (a task that kept no event at all fails instead, so
-`recover` retries it). pysupera leaves out an event that has no JAXTPC entry
-and records it in its `issues/` group (`NO_JAXTPC_ENTRY`, see [Issues a stage recorded](#issues-a-stage-recorded)).
-Nothing fails; wire and pixel are independent (an event may be in one and not the other).
+A downstream stage may skip an event on purpose and still succeed, provided it records it: JAXTPC skips
+an event that overflows a capacity (`total_pad`, `maxg`, `max_keys`, buckets), leaves its entry number out
+and lists it, with the reason, in the `skipped/` table of every output file; any other error fails its
+run. Such a task is **done**: the skips are a warning in its note (per role, the count by reason and the
+events), the bookkeeping holds the events it kept and the skipped ones with their reasons (table
+`skipped`), and the stages below expect only the kept events. An event missing without a skip record is
+never accepted (see [Validation done by the worker](#validation-done-by-the-worker)). pysupera leaves out
+an event that has no JAXTPC entry and records it in its `issues/` group (`NO_JAXTPC_ENTRY`, see
+[Issues a stage recorded](#issues-a-stage-recorded)); wire and pixel are independent (an event may be in
+one and not the other).
 
 To fix it later, e.g. with a larger-capacity JAXTPC production config:
 ```bash
-bin/dprod tasks 2A --missing        # done tasks whose outputs lack some of their input events;
+bin/dprod tasks 2A --missing        # done tasks that skipped input events, with the count by reason;
                                     # the last line prints the reset-stage command for them
+bin/dprod tasks 2A --missing --reason maxg_overflow   # only those that skipped for this reason
 # point the stage at the new config (its vars:), then
 bin/dprod update-config configs/campaigns/<campaign>.yaml
 bin/dprod reset-stage 2A --tasks 3,17 --dry-run   # 2A tasks 3,17 + the 3A tasks of the same jobs
@@ -294,8 +298,8 @@ bin/dprod submit 2A --tasks 3,17                  # or let advance / watch run t
 The config change applies to every 2A submission from then on (a submission carries the config of its time);
 to use it for these tasks only, change it back with another `update-config` once they are submitted (a later
 `recover` of them would then use the reverted one). The re-run may still skip an event: it is listed again. Outputs record the config version that made them (see
-[Provenance](#provenance-in-the-output-files)). A stage that must not drop events sets
-`allow_missing_events: false` (see [Validation done by the worker](#validation-done-by-the-worker)).
+[Provenance](#provenance-in-the-output-files)). A stage that must not skip events sets
+`allow_skip: []` (see [Validation done by the worker](#validation-done-by-the-worker)).
 
 ## Destroying a campaign
 
@@ -768,20 +772,25 @@ JAXTPC measure that pool, not actual use, unless `XLA_PYTHON_CLIENT_PREALLOCATE=
   `COMMAND NOT FOUND`, `Batch is interrupted`, etc.
 * Every output file is opened and its `(job, event)` ids are read (`idreaders.py`):
   stage 1 must hold exactly events `0..N-1` of its job; downstream files must stay within the task's job range and have no duplicates.
-* **Every output role must hold the task's input events, and no others.** The controller gives each task the
-  `(job, event)` set of its inputs; after the command, the worker compares every role's events (e.g. JAXTPC
-  sensor, step_deposit, hits) with it. An event that is not among the inputs always fails the task, and so
-  does a role holding none of the input events (a broken node or config: `recover` retries it). An event
-  missing from a role (JAXTPC skipping one it cannot simulate: a handled `RuntimeError`, exit 0) is a
-  warning by default: the task is done, its note lists the missing events and the stage log's lines that
-  mention skipping (`[SKIP ...]`), and its downstream tasks expect only the events it kept. `dprod tasks
-  <stage> --missing` lists such tasks (see
-  [Events a stage skipped](#events-a-stage-skipped-finding-the-tasks-and-running-them-again)). A stage that
-  must keep every event makes it a failure (nothing is registered, `recover` retries it):
+* **Every input event is written or skipped with a recorded reason, in every output role.** The controller
+  gives each task the `(job, event)` set of its inputs; after the command, the worker compares every role's
+  events (e.g. JAXTPC sensor, step_deposit, hits) and the rows of the role's `skipped/` tables with it.
+  The task fails (nothing is registered, `recover` retries it) on an event that is not among the inputs, a
+  role holding none of the input events (a broken node or config), an event both written and skipped, a
+  missing event with no skip record (a silent loss), a skip reason the stage does not allow, or more skips
+  than `max_skip_fraction` of the inputs (a systematic problem, not an odd event). Otherwise the skips are a
+  warning in the task's note, are registered with their reasons, and its downstream tasks expect only the
+  events it kept. `dprod tasks <stage> --missing [--reason R]` lists such tasks (see
+  [Events a stage skipped](#events-a-stage-skipped-finding-the-tasks-and-running-them-again)).
   ```yaml
     jaxtpc_wire:
-      allow_missing_events: false   # default true: missing events are a warning in the task's note
+      allow_skip: all             # default; or a list of reasons, e.g. [max_keys_overflow]; [] = none
+      max_skip_fraction: 0.05     # default: more skips than 5% of a task's inputs (per role) fail it
   ```
+  A stage records skips in a `skipped/` group of each output file: equal-length datasets `job_id`,
+  `job_event` (int), `reason`, `detail` (str), plus optional `entry` and `event_id`; empty when nothing was
+  skipped. A stage whose files have no such group cannot skip: any missing event fails its task.
+  `allow_missing_events` is replaced by `allow_skip` and is an error in a config.
   Stage 1 is always strict: edep-sim must write events `0..N-1` of its job. (`strict_events` is obsolete
   and ignored.)
 * Outputs are copied to storage under a temp name and renamed atomically. A missing

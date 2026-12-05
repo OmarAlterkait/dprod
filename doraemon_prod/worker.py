@@ -32,7 +32,7 @@ import time
 import traceback
 
 from . import layout
-from .idreaders import IdReadError, collect, describe_issues, read_issues, read_pairs
+from .idreaders import IdReadError, collect, describe_issues, read_issues, read_pairs, read_skipped
 
 EDEPSIM_LOG_ERRORS = (
     "COMMAND NOT FOUND",
@@ -269,17 +269,22 @@ def _pairs_text(pairs, n=5):
     return ", ".join("(job %d, event %d)" % x for x in p[:n]) + (", ..." if len(p) > n else "")
 
 
-def check_events(per_role, task, allow_missing, logfile=None):
-    """Every output role must hold exactly the task's input events.
+def check_events(per_role, skipped, task, allow_skip="all", max_skip_fraction=1.0):
+    """Every input event of the task, in every output role, is either produced or
+    deliberately skipped with a recorded reason; anything else fails the task.
 
-    per_role: {role: {(job, event)}} read from the outputs. Events that are not
-    among the inputs always fail the task, and so does a role with none of them;
-    missing ones are warnings, or fail it if the stage sets allow_missing_events:
-    false. Returns the warnings."""
+    per_role: {role: {(job, event)}} read from the outputs. skipped: {role:
+    {(job, event): reason}} from the outputs' skipped/ tables ({} for a role
+    whose files have none). Failures: an event that is not an input; a role with
+    none of the inputs; an event both produced and skipped; a skipped event that
+    is not an input; a missing event without a skip record; a reason not in
+    allow_skip; more skips than max_skip_fraction of the inputs. Returns the
+    warnings: per role, how many events were skipped, by reason."""
     want = layout.unpack_events(task["expected"]) if task.get("expected") is not None else None
     n_want = len(want) if want is not None else task.get("expected_events")
     warnings, errors = [], []
     for role, got in sorted(per_role.items()):
+        skip = skipped.get(role) or {}
         if want is not None:
             extra, missing = got - want, want - got
         else:                          # a manifest from before the event sets: counts only
@@ -293,32 +298,41 @@ def check_events(per_role, task, allow_missing, logfile=None):
         if missing and not got:
             # nothing at all: a broken node or config, not skipped events -> retry
             errors.append("role %s has none of the %d input event(s)" % (role, n_want))
-        elif missing:
-            msg = "role %s is missing %d of %d input event(s)%s" % (
-                role, len(missing), n_want, ": " + _pairs_text(missing) if want is not None else "")
-            (warnings if allow_missing else errors).append(msg)
+            continue
+        both = got & set(skip)
+        if both:
+            errors.append("role %s has %d event(s) both written and skipped: %s"
+                          % (role, len(both), _pairs_text(both)))
+        if want is not None:
+            stray = set(skip) - want
+            if stray:
+                errors.append("role %s skipped %d event(s) that are not among the task's inputs: %s"
+                              % (role, len(stray), _pairs_text(stray)))
+            unexplained = missing - set(skip)
+        else:
+            unexplained = set(range(len(missing) - len(skip))) if len(missing) > len(skip) else set()
+        if unexplained:
+            errors.append("role %s is missing %d input event(s) with no skip record%s" % (
+                role, len(unexplained), ": " + _pairs_text(unexplained) if want is not None else ""))
+        if not skip:
+            continue
+        by_reason = {}
+        for r in skip.values():
+            by_reason[r] = by_reason.get(r, 0) + 1
+        bad = sorted(r for r in by_reason if allow_skip != "all" and r not in allow_skip)
+        if bad:
+            errors.append("role %s skipped events for reason(s) the stage does not allow: %s"
+                          % (role, ", ".join(bad)))
+        if n_want and len(skip) > max_skip_fraction * n_want:
+            errors.append("role %s skipped %d of %d input events, more than max_skip_fraction %g"
+                          % (role, len(skip), n_want, max_skip_fraction))
+        reasons = ", ".join("%s=%d" % kv for kv in sorted(by_reason.items()))
+        warnings.append("role %s skipped %d of %d input event(s) (%s)%s" % (
+            role, len(skip), n_want, reasons,
+            ": " + _pairs_text(set(skip)) if want is not None else ""))
     if errors:
-        hint = "" if allow_missing else (
-            "\n(the stage dropped events and sets allow_missing_events: false)")
-        raise TaskFailure("; ".join(errors) + hint + _skip_lines(logfile))
-    why = _skip_lines(logfile).strip()
-    if warnings and why:                 # why they are missing, in the note too
-        warnings.append(why)
+        raise TaskFailure("; ".join(errors))
     return warnings
-
-
-def _skip_lines(logfile, n=5):
-    """Lines of the stage's log that mention skipping, to say why events are missing."""
-    if not logfile or not os.path.exists(logfile):
-        return ""
-    hits = []
-    with open(logfile, errors="replace") as f:
-        for line in f:
-            if "skip" in line.lower():
-                hits.append(line.rstrip())
-    if not hits:
-        return ""
-    return "\nfrom %s:\n%s" % (os.path.basename(logfile), "\n".join(hits[-n:]))
 
 
 def run_command(m, task, work, env):
@@ -350,7 +364,7 @@ def run_command(m, task, work, env):
 
     dest = "%s/%s" % (layout.data_rel_dir(m["stage"], task["first_job"]), task["name"])
     outputs, warnings = [], []
-    per_role = {}
+    per_role, skipped = {}, {}
     for p in paths:
         rel = os.path.relpath(p, outdir)
         try:
@@ -371,7 +385,19 @@ def run_command(m, task, work, env):
                 if (j, e) in n:
                     raise TaskFailure("event (%d, %d) appears twice in role %s" % (j, e, role))
                 n.add((j, e))
-        o = {"local": p, "rel": "%s/%s" % (dest, rel), "role": role, "events": ids}
+        o = {"local": p, "rel": "%s/%s" % (dest, rel), "role": role, "events": ids,
+             "skipped": []}
+        if p.endswith(".h5"):
+            try:
+                rows = read_skipped(p)
+            except IdReadError as e:
+                raise TaskFailure("skip record: %s" % e)
+            sk = skipped.setdefault(role, {})
+            for j, e, reason, detail in rows or []:
+                if (j, e) in sk:
+                    raise TaskFailure("%s: event (%d, %d) skipped twice" % (rel, j, e))
+                sk[(j, e)] = reason
+                o["skipped"].append([j, e, reason, detail])
         if p.endswith(".h5"):
             _write_identity(p, m, task, role, pairs)
         # what the stage noticed but did not stop for (pysupera's issues/ group)
@@ -386,7 +412,8 @@ def run_command(m, task, work, env):
         outputs.append(o)
 
     # missing events first: the note's first line is what `dprod tasks` shows
-    warnings = check_events(per_role, task, sc.get("allow_missing_events"), logfile) + warnings
+    warnings = check_events(per_role, skipped, task, sc.get("allow_skip", "all"),
+                            sc.get("max_skip_fraction", 1.0)) + warnings
     # provenance goes into the outputs of the configured roles (default: all)
     from .provenance import write as write_provenance
     roles = (sc.get("provenance") or {}).get("roles")
@@ -648,7 +675,8 @@ def run_task(m, index, work_root):
             summary["files"].append({"path": o["rel"], "role": o["role"],
                                      "size": os.path.getsize(o["local"]),
                                      "events": {str(j): e for j, e in o["events"].items()},
-                                     "issues": o.get("issues")})
+                                     "issues": o.get("issues"),
+                                     "skipped": o.get("skipped") or []})
             for name, n in ((o.get("issues") or {}).get("by_code") or {}).items():
                 summary["issues"][name] = summary["issues"].get(name, 0) + n
         for o in outputs:

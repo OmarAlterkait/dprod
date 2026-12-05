@@ -451,8 +451,13 @@ class Campaign:
                                                          (f["id"],)):
                                         evs.setdefault(e[0], []).append(e[1])
                                     path = f["path"] if os.path.isabs(f["path"]) else os.path.join(src_dir, f["path"])
+                                    skipped = []
+                                    if src.execute("SELECT 1 FROM sqlite_master WHERE name = 'skipped'").fetchone():
+                                        skipped = [list(r) for r in src.execute(
+                                            "SELECT job_id, event_id, reason, detail FROM skipped"
+                                            " WHERE file_id = ?", (f["id"],))]
                                     files.append({"path": path, "role": f["role"], "size": f["size"],
-                                                  "events": evs})
+                                                  "events": evs, "skipped": skipped})
                             D.replace_task_outputs(self.con, s["name"], t["task_id"], files)
                             new_mark = max(new_mark, t["updated"] or 0)
                             n += 1
@@ -531,7 +536,7 @@ class Campaign:
             e["extra_inputs"][anc] = [os.path.join(self.dir, r["path"]) for r in rows]
         ids = [p["task_id"] for p in done]
         # the events this task is given: every output role must hold exactly these
-        # (unless the stage sets allow_missing_events), checked by the worker
+        # or be in that output's skipped/ table, checked by the worker
         q = ("SELECT DISTINCT e.job_id, e.event_id FROM events e JOIN files f ON f.id = e.file_id"
              " WHERE f.stage = ? AND f.task_id IN (%s)" % ",".join("?" * len(ids)))
         args = [ps["name"]] + ids
@@ -1091,32 +1096,27 @@ class Campaign:
         return {"stages": stages, "tasks": tasks, "select": select, "paths": paths,
                 "active": active, "inherited_by": self.inherited_by(stages)}
 
-    def missing_events(self, stage):
-        """Done tasks of a downstream stage that dropped events: [(task row, n_inputs,
-        n_kept)], n_kept the events of its output role holding the fewest. The inputs
-        are the parent's events of the task's jobs (its input_roles), as in _task_entry.
-        Two aggregate queries, whatever the number of tasks."""
-        s = self.cfg["stages"][stage]
-        if not s["parent"]:
-            return []
-        q = ("SELECT e.job_id, COUNT(DISTINCT e.event_id) FROM events e JOIN files f"
-             " ON f.id = e.file_id WHERE f.stage = ?")
-        args = [s["parent"]]
-        if s["input_roles"]:
-            q += " AND f.role IN (%s)" % ",".join("?" * len(s["input_roles"]))
-            args += list(s["input_roles"])
-        per_job = dict(self.con.execute(q + " GROUP BY e.job_id", args).fetchall())
-        kept = {}
-        for tid, n in self.con.execute(
-                "SELECT f.task_id, COUNT(*) FROM events e JOIN files f ON f.id = e.file_id"
-                " WHERE f.stage = ? GROUP BY f.task_id, f.role", (stage,)):
-            kept[tid] = min(n, kept.get(tid, n))
+    def missing_events(self, stage, reason=None):
+        """Done tasks of a stage whose outputs skipped events: [(task row, {reason: n})],
+        n the events skipped for that reason in the output role skipping the most
+        (sensor/hits/step_deposit of one task normally skip the same events). The
+        worker accepts a missing event only with a skip record, so these are all.
+        With `reason`, only tasks that skipped events for that reason."""
+        per = {}
+        for tid, role, r, n in self.con.execute(
+                "SELECT f.task_id, f.role, s.reason, COUNT(*) FROM skipped s"
+                " JOIN files f ON f.id = s.file_id WHERE f.stage = ?"
+                " GROUP BY f.task_id, f.role, s.reason", (stage,)):
+            per.setdefault(tid, {}).setdefault(role, {})[r] = n
         out = []
-        for t in D.tasks(self.con, stage, [D.DONE]):
-            n_in = sum(per_job.get(j, 0) for j in range(t["first_job"], t["last_job"] + 1))
-            n_kept = kept.get(t["task_id"], 0)
-            if n_kept < n_in:
-                out.append((t, n_in, n_kept))
+        done = {t["task_id"]: t for t in D.tasks(self.con, stage, [D.DONE])}
+        for tid in sorted(per):
+            if tid not in done:
+                continue
+            roles = per[tid]
+            worst = max(roles.values(), key=lambda d: sum(d.values()))
+            if reason is None or reason in worst:
+                out.append((done[tid], worst))
         return out
 
     def inherited_by(self, stages=None):
@@ -1174,6 +1174,7 @@ class Campaign:
                         chunk = ids[i:i + 500]
                         marks = ",".join("?" * len(chunk))
                         self.con.execute("DELETE FROM events WHERE file_id IN (%s)" % marks, chunk)
+                        self.con.execute("DELETE FROM skipped WHERE file_id IN (%s)" % marks, chunk)
                         self.con.execute("DELETE FROM files WHERE id IN (%s)" % marks, chunk)
                     self.con.execute("UPDATE attempts SET uncounted = 1 WHERE stage = ?" + q, args)
                     self.con.execute(

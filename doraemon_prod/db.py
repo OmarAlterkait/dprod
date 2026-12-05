@@ -114,6 +114,20 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_id ON events (job_id, event_id);
 """
 
+# tables added after schema version 1 was first deployed (also created on connect)
+LATE_TABLES = """
+CREATE TABLE IF NOT EXISTS skipped (
+    file_id  INTEGER NOT NULL,       -- the output file whose skipped/ table holds it
+    job_id   INTEGER NOT NULL,
+    event_id INTEGER NOT NULL,       -- the job event (as in events)
+    reason   TEXT    NOT NULL,
+    detail   TEXT,
+    PRIMARY KEY (file_id, job_id, event_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS skipped_id ON skipped (job_id, event_id);
+"""
+SCHEMA += LATE_TABLES
+
 
 # columns added after schema version 1 was first deployed: (table, column, type)
 MIGRATIONS = (("attempts", "max_rss_mb", "REAL"), ("attempts", "avg_rss_mb", "REAL"),
@@ -131,6 +145,9 @@ def connect(path):
         if cols and col not in cols:
             with con:
                 con.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, typ))
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'files'").fetchone():
+        with con:
+            con.executescript(LATE_TABLES)
     return con
 
 
@@ -190,7 +207,8 @@ def tasks(con, stage, statuses=None, task_ids=None):
 def replace_task_outputs(con, stage, task_id, files):
     """Register a successful attempt's output files and their events.
 
-    files: list of dicts {path, role, size, events: {job_id: [event_id, ...]}}
+    files: list of dicts {path, role, size, events: {job_id: [event_id, ...]},
+    skipped: [[job_id, event_id, reason, detail], ...] (optional)}
     Any previously registered outputs of the task are replaced.
     """
     old = [r["id"] for r in con.execute(
@@ -198,6 +216,7 @@ def replace_task_outputs(con, stage, task_id, files):
     if old:
         marks = ",".join("?" * len(old))
         con.execute("DELETE FROM events WHERE file_id IN (%s)" % marks, old)
+        con.execute("DELETE FROM skipped WHERE file_id IN (%s)" % marks, old)
         con.execute("DELETE FROM files WHERE id IN (%s)" % marks, old)
     for f in files:
         evs = [(int(j), int(e)) for j, elist in f["events"].items() for e in elist]
@@ -210,6 +229,9 @@ def replace_task_outputs(con, stage, task_id, files):
         fid = cur.lastrowid
         con.executemany("INSERT OR IGNORE INTO events (file_id, job_id, event_id) VALUES (?, ?, ?)",
                         [(fid, j, e) for j, e in evs])
+        con.executemany("INSERT INTO skipped (file_id, job_id, event_id, reason, detail)"
+                        " VALUES (?, ?, ?, ?, ?)",
+                        [(fid, int(j), int(e), r, d) for j, e, r, d in f.get("skipped") or []])
 
 
 def task_files(con, stage, task_id):
