@@ -58,10 +58,13 @@ STAGE_DEFAULTS = {
     "outputs": "**/*.h5",
     "id_reader": None,
     "id_reader_options": {},
-    # an output role missing some of the task's input events (e.g. JAXTPC skipping
-    # one it cannot simulate): true (default) -> a warning in the task's note, the
-    # task is done (`dprod tasks <stage> --missing` lists them); false -> failure
-    "allow_missing_events": True,
+    # every input event of a task must be in each output role, or in that file's
+    # skipped/ table with a reason (a deliberate skip, e.g. JAXTPC's capacity
+    # overflow); an event that is neither fails the task. allow_skip: the reasons
+    # accepted ("all", or a list; [] = none). max_skip_fraction: more skipped
+    # events per role than this share of the inputs fails the task.
+    "allow_skip": "all",
+    "max_skip_fraction": 0.05,
     "strict_events": None,         # obsolete (the check is strict by default); ignored
     "input_roles": None,           # restrict parent file roles passed as {inputs}
     "also_inputs": [],             # ancestor stages whose files are passed as {inputs_<stage>}
@@ -247,6 +250,15 @@ def normalize_campaign(cfg, source="<campaign>"):
                 raise ConfigError("stage %s: also_inputs has unknown stage %s" % (s["name"], anc))
         if int(s["merge"]) < 1:
             raise ConfigError("stage %s: merge must be >= 1" % s["name"])
+        if "allow_missing_events" in s:
+            raise ConfigError("stage %s: allow_missing_events is replaced by allow_skip "
+                              "(reasons of the skipped/ table) and max_skip_fraction" % s["name"])
+        a = s["allow_skip"]
+        if not (a == "all" or (isinstance(a, list) and all(isinstance(r, str) for r in a))):
+            raise ConfigError("stage %s: allow_skip must be \"all\" or a list of reasons" % s["name"])
+        f = s["max_skip_fraction"]
+        if not isinstance(f, (int, float)) or not 0 <= f <= 1:
+            raise ConfigError("stage %s: max_skip_fraction must be in [0, 1]" % s["name"])
         s["merge"] = int(s["merge"])
 
     # topological order: root first, children after parents

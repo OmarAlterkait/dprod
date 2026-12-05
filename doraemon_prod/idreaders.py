@@ -110,6 +110,28 @@ def read_issues(path, n_first=3):
     return {"total": int(len(codes)), "by_code": by_code, "first": first}
 
 
+def read_skipped(path):
+    """The events a stage deliberately left out of an output: its skipped/ group.
+
+    None when the file has no such group (the stage records no skips: any
+    missing event is then unexplained). Otherwise [(job_id, job_event, reason,
+    detail)] from the equal-length datasets job_id, job_event, reason, detail
+    (an empty group: nothing skipped). A malformed group raises IdReadError.
+    """
+    with _h5().File(path, "r") as f:
+        if "skipped" not in f:
+            return None
+        g = f["skipped"]
+        try:
+            cols = [g[c][()] for c in ("job_id", "job_event", "reason", "detail")]
+        except KeyError as e:
+            raise IdReadError("%s: skipped/ lacks %s" % (path, e))
+    if len({len(c) for c in cols}) != 1:
+        raise IdReadError("%s: skipped/ datasets differ in length" % path)
+    dec = lambda x: x.decode() if isinstance(x, bytes) else str(x)
+    return [(int(j), int(e), dec(r), dec(d)) for j, e, r, d in zip(*cols)]
+
+
 def describe_issues(rel_path, issues):
     """One warning line for a file's issues, or None when it has none."""
     if not issues or not issues["total"]:

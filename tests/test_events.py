@@ -1,7 +1,8 @@
-"""Test the worker's event validation: every output role must hold the task's
-input events. A stage that drops some is done with a warning (the default), or
-fails if it sets allow_missing_events: false; `dprod tasks --missing` lists the
-done tasks that dropped events.
+"""Test the worker's event validation: every input event of a task, in every
+output role, is either written or in that file's skipped/ table with a reason. A
+stage that skips some is done with a warning naming the reasons (`dprod tasks
+--missing [--reason R]` lists it); an event lost without a record, a reason the
+stage does not allow (allow_skip) or too many skips (max_skip_fraction) fail it.
 
   apptainer exec -B /home/kazu,/tmp <larcv2 image> python3 tests/test_events.py <scratch dir>
 """
@@ -34,34 +35,38 @@ assert packed == {"4": [[0, 199]], "5": [[0, 6], [8, 199]]}, packed
 assert L.unpack_events(packed) == set(pairs)
 task = {"expected": L.pack_events([(1, 0), (1, 1), (1, 2), (2, 0)])}
 full = {(1, 0), (1, 1), (1, 2), (2, 0)}
-assert check_events({"sensor": full, "hits": set(full)}, task, False) == []
-for allow in (False, True):          # an event that is not an input: always a failure
+
+
+def fails(per_role, skipped, text, **kw):
     try:
-        check_events({"sensor": full | {(3, 0)}}, task, allow)
-        raise AssertionError("an extra event was accepted")
+        check_events(per_role, skipped, task, **kw)
     except TaskFailure as e:
-        assert "not among the task's inputs: (job 3, event 0)" in str(e), e
-try:
-    check_events({"sensor": full, "hits": full - {(1, 2)}}, task, False)
-    raise AssertionError("a missing event was accepted")
-except TaskFailure as e:
-    assert "role hits is missing 1 of 4 input event(s): (job 1, event 2)" in str(e), e
-    assert "allow_missing_events: false" in str(e), e
-w = check_events({"sensor": full, "hits": full - {(1, 2)}}, task, True)
-assert w == ["role hits is missing 1 of 4 input event(s): (job 1, event 2)"], w
-for allow in (False, True):          # a role with none of its inputs: a failure (retry)
-    try:
-        check_events({"sensor": full, "hits": set()}, task, allow)
-        raise AssertionError("a role without events was accepted")
-    except TaskFailure as e:
-        assert "role hits has none of the 4 input event(s)" in str(e), e
+        assert text in str(e), e
+        return
+    raise AssertionError("accepted: %s" % text)
+
+
+assert check_events({"sensor": full, "hits": set(full)}, {}, task) == []
+fails({"sensor": full | {(3, 0)}}, {}, "not among the task's inputs: (job 3, event 0)")
+fails({"sensor": full, "hits": full - {(1, 2)}}, {},
+      "role hits is missing 1 input event(s) with no skip record: (job 1, event 2)")
+sk = {"hits": {(1, 2): "maxg_overflow"}}
+w = check_events({"sensor": full, "hits": full - {(1, 2)}}, sk, task)
+assert w == ["role hits skipped 1 of 4 input event(s) (maxg_overflow=1): (job 1, event 2)"], w
+fails({"hits": full - {(1, 2)}}, sk, "does not allow: maxg_overflow", allow_skip=["total_pad_overflow"])
+assert check_events({"hits": full - {(1, 2)}}, sk, task, allow_skip=["maxg_overflow"])
+fails({"hits": full - {(1, 2)}}, sk, "more than max_skip_fraction 0.2", max_skip_fraction=0.2)
+fails({"hits": full}, sk, "both written and skipped: (job 1, event 2)")
+fails({"hits": full - {(1, 2)}}, {"hits": {(1, 2): "x", (7, 0): "x"}},
+      "skipped 1 event(s) that are not among the task's inputs: (job 7, event 0)")
+fails({"sensor": full, "hits": set()}, {}, "role hits has none of the 4 input event(s)")
 # manifests from before the event sets: counts only
-assert check_events({"s": full}, {"expected_events": 4}, False) == []
+assert check_events({"s": full}, {}, {"expected_events": 4}) == []
 try:
-    check_events({"s": {(1, 0)}}, {"expected_events": 4}, False)
+    check_events({"s": {(1, 0)}}, {}, {"expected_events": 4})
     raise AssertionError
 except TaskFailure as e:
-    assert "missing 3 of 4" in str(e), e
+    assert "missing 3 input event(s) with no skip record" in str(e), e
 print("OK: check_events")
 
 # 2. a real (fake) stage 2 that drops an event
@@ -97,7 +102,23 @@ def camp(tag):
     return c
 
 
-assert cli.main(["--site", site, "init", write_cfg("evstrict", "    allow_missing_events: false\n")]) == 0
+# an event lost without a skip record: the task fails; the retry passes
+assert cli.main(["--site", site, "init", write_cfg("evlose")]) == 0
+d("evlose", "submit", "1")
+open(os.path.join(FAIL, "lose_0"), "w").close()
+d("evlose", "submit", "2A")
+c = camp("evlose")
+(t,) = D.tasks(c.con, "jaxtpc_wire")
+assert t["status"] == D.FAILED, dict(t)
+out = d("evlose", "failures", "2A", "-v")
+assert "role sensor is missing 1 input event(s) with no skip record: (job 0, event 2)" in out, out
+assert not D.task_files(c.con, "jaxtpc_wire", 0)            # nothing registered
+d("evlose", "recover", "2A")                                # the marker is gone: all events
+assert D.tasks(camp("evlose").con, "jaxtpc_wire")[0]["status"] == D.DONE
+print("OK: an event lost without a skip record fails the task; the retry passes")
+
+# a recorded skip with a reason the stage does not allow: the task fails
+assert cli.main(["--site", site, "init", write_cfg("evstrict", "    allow_skip: []\n")]) == 0
 d("evstrict", "submit", "1")
 open(os.path.join(FAIL, "skip_0"), "w").close()
 d("evstrict", "submit", "2A")
@@ -105,15 +126,10 @@ c = camp("evstrict")
 (t,) = D.tasks(c.con, "jaxtpc_wire")
 assert t["status"] == D.FAILED, dict(t)
 out = d("evstrict", "failures", "2A", "-v")
-assert "role sensor is missing 1 of 6 input event(s): (job 0, event 2)" in out, out
-assert "skipping it" in out and "allow_missing_events: false" in out, out
-assert not D.task_files(c.con, "jaxtpc_wire", 0)            # nothing registered
-d("evstrict", "recover", "2A")                              # the marker is gone: all events
-assert D.tasks(camp("evstrict").con, "jaxtpc_wire")[0]["status"] == D.DONE
-print("OK: with allow_missing_events: false a dropped event fails the task (with the log's"
-      " reason); the retry passes")
+assert "skipped events for reason(s) the stage does not allow: maxg_overflow" in out, out
+print("OK: with allow_skip: [] a recorded skip fails the task")
 
-cfg = write_cfg("evallow")                  # the default: allow_missing_events true
+cfg = write_cfg("evallow", "    max_skip_fraction: 0.5\n")   # 1 of 6 is above the default 5%
 assert cli.main(["--site", site, "init", cfg]) == 0
 d("evallow", "submit", "1")
 open(os.path.join(FAIL, "skip_0"), "w").close()
@@ -125,9 +141,16 @@ ids = sorted((r["job_id"], r["event_id"]) for r in c.con.execute(
     "SELECT DISTINCT e.job_id, e.event_id FROM events e JOIN files f ON f.id = e.file_id"
     " WHERE f.stage = 'jaxtpc_wire'"))
 assert ids == [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2)], ids
+sk = sorted(set(tuple(r) for r in c.con.execute(
+    "SELECT s.job_id, s.event_id, s.reason FROM skipped s JOIN files f ON f.id = s.file_id"
+    " WHERE f.stage = 'jaxtpc_wire'")))
+assert sk == [(0, 2, "maxg_overflow")], sk
 assert t["note"].startswith("role "), t["note"]
-assert "missing 1 of 6 input event(s): (job 0, event 2)" in t["note"] and "skipping it" in t["note"], t["note"]
+assert "skipped 1 of 6 input event(s) (maxg_overflow=1): (job 0, event 2)" in t["note"], t["note"]
 out = d("evallow", "tasks", "2A", "--missing")
-assert "1 task(s) missing 1 input event(s)" in out and "reset-stage 2A --tasks 0" in out, out
-print("OK: by default the task is done, with a warning; tasks --missing lists it")
+assert "1 task(s) skipped 1 input event(s) in total (maxg_overflow=1)" in out, out
+assert "reset-stage 2A --tasks 0" in out, out
+out = d("evallow", "tasks", "2A", "--missing", "--reason", "total_pad_overflow")
+assert "0 task(s) skipped 0 input event(s)" in out, out
+print("OK: a recorded skip is a warning; tasks --missing [--reason] lists it")
 print("EVENTS TEST OK")

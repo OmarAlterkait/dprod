@@ -7,8 +7,12 @@ with a `config` group (attr format_version 3, dataset source_files) and one
 entry_NNNNNN group per event carrying source_index, source_event_idx and the
 job_id / job_event / event_id copied from the input's /dprod/events.
 Optionally loads the GPU. Fails once per task if <fail_dir>/fail_<first_job> exists (then removes it).
-Skips the last event of its first input, as JAXTPC does with an event it cannot
-simulate (and still exits 0), if <fail_dir>/skip_<first_job> exists (then removes it).
+Skips the last event of its first input, as JAXTPC does with an event that
+overflows a capacity (and still exits 0), if <fail_dir>/skip_<first_job> exists
+(then removes it): the entry number is left out (a gap) and the event is recorded
+in every file's skipped/ table (written, empty, in every run). With
+<fail_dir>/lose_<first_job> it drops that event without recording it: a silent
+loss, which the worker must reject.
 """
 import argparse
 import os
@@ -46,22 +50,34 @@ if a.fail_dir:
         print("injected failure for task starting at job %d" % a.first_job)
         sys.exit(3)
 
-skip = None
+skip = lose = None
 if a.fail_dir:
-    marker = os.path.join(a.fail_dir, "skip_%d" % a.first_job)
-    if os.path.exists(marker):
-        os.remove(marker)
-        skip = a.data[0]
+    for kind in ("skip", "lose"):
+        marker = os.path.join(a.fail_dir, "%s_%d" % (kind, a.first_job))
+        if os.path.exists(marker):
+            os.remove(marker)
+            if kind == "skip":
+                skip = a.data[0]
+            else:
+                lose = a.data[0]
 
-entries = []            # (source_index, source_event_idx, job_id, job_event, event_id)
+entries = []            # (entry, source_index, source_event_idx, job_id, job_event, event_id)
+skipped = []            # (entry, job_id, job_event, event_id, reason, detail)
+base = 0
 for k, src in enumerate(a.data):
     with h5py.File(src, "r") as f:
         ids = [f["dprod/events"][c][:] for c in ("job_id", "job_event", "event_id")]
     n = len(ids[0])
-    if src == skip:
-        print("RuntimeError: too many segments in event %d, skipping it" % (n - 1))
-        n -= 1
-    entries += [(k, i, int(ids[0][i]), int(ids[1][i]), int(ids[2][i])) for i in range(n)]
+    for i in range(n):
+        row = (int(ids[0][i]), int(ids[1][i]), int(ids[2][i]))
+        if i == n - 1 and src == skip:
+            print("[SKIP %6d] maxg_overflow: too many groups" % i)
+            skipped.append((base + i,) + row + ("maxg_overflow", "too many groups"))
+        elif i == n - 1 and src == lose:
+            print("event %d lost without a record" % i)
+        else:
+            entries.append((base + i, k, i) + row)
+    base += n
     print("processed %s (%d events)" % (src, n))
 
 for role in ("sensor", "hits", "step_deposit"):
@@ -73,6 +89,11 @@ for role in ("sensor", "hits", "step_deposit"):
         c.attrs["role"] = role
         c.create_dataset("source_files", data=np.array(
             [os.path.abspath(p) for p in a.data], dtype=h5py.string_dtype()))
-        for e, (k, i, job, jev, eid) in enumerate(entries):
+        for e, k, i, job, jev, eid in entries:
             out.create_group("entry_%06d" % e).attrs.update(dict(
                 source_index=k, source_event_idx=i, job_id=job, job_event=jev, event_id=eid))
+        g = out.create_group("skipped")
+        cols = list(zip(*skipped)) if skipped else [[]] * 6
+        for name, col, dt in zip(("entry", "job_id", "job_event", "event_id", "reason", "detail"),
+                                 cols, ("i8",) * 4 + (h5py.string_dtype(),) * 2):
+            g.create_dataset(name, data=np.array(col, dtype=dt))
