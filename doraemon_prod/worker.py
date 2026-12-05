@@ -10,7 +10,7 @@ on failure) that the controller ingests with `dprod sync`.
 Sequence
   1. create a private work dir on local disk (site work_root, e.g. $LSCRATCH)
   2. run the stage (edep-sim, or a configured command)
-  3. validate outputs and read every (job id, event id) they contain
+  3. validate outputs and read every (job id, job event) they contain
   4. copy outputs to shared storage (temp name + atomic rename)
   5. tar the work-dir logs to storage, write the summary, clean up
 """

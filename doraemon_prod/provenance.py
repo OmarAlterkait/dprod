@@ -20,7 +20,7 @@ the full chain back to the generator:
                                 contributed to the file (the job range it processed):
                                 @task_id @attempt @first_job @last_job @host
                                 @slurm_job_id @created @image @command @dprod_version
-        seeds/                  @task [, @geant4, @generator]
+        seeds/                  @task @stage [, @geant4, @generator]
         files/<name>            [text] config file as used (e.g. geometry, macro
                                 as executed); @<name>.path, @<name>.sha256 on files/
         config/<name>/          the same file as a dictionary, if YAML/JSON
