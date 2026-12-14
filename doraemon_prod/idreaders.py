@@ -49,7 +49,7 @@ def read_event_table(path, rel_path, options):
 
 
 def read_jaxtpc(path, rel_path, options):
-    """JAXTPC sensor/hits/step_deposit files (format 3, JAXTPC's production/entries.py).
+    """JAXTPC sensor/hits/step_deposit/corr files (format 4, JAXTPC's production/entries.py).
 
     One entry_NNNNNN group per event, each naming its event with the job_id and
     job_event JAXTPC copied from the edep-sim step file's /dprod. One file may
@@ -58,8 +58,8 @@ def read_jaxtpc(path, rel_path, options):
     with _h5().File(path, "r") as f:
         cfg = f.get("config")
         fmt = cfg.attrs.get("format_version") if cfg is not None else None
-        if fmt is None or int(fmt) != 3:
-            raise IdReadError("%s: JAXTPC format_version %s, expected 3" % (rel_path, fmt))
+        if fmt is None or int(fmt) != 4:
+            raise IdReadError("%s: JAXTPC format_version %s, expected 4" % (rel_path, fmt))
         pairs = []
         # entry number order (a skipped event leaves a gap, not a renumbering)
         for k in sorted((k for k in f.keys() if k.startswith("entry_")),
