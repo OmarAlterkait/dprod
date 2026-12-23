@@ -5,7 +5,8 @@ campaign: doraemon_2026_10M_lartpc
 description: >
   10M events: MPV/MPR particle bomb in a 4 m LAr cube, wire + pixel readout.
   50,000 stage-1 jobs x 200 events; 2A/2B/3A/3B write one file per 5 jobs
-  (1000 events) with campaign-unique event ids.
+  (1000 events) with campaign-unique event ids; 4A/4B (GOOP optical, one ADC waveform per
+  interaction) write one file per stage-1 job.
 seed: 20261018          # master seed; every job's seeds are derived from (seed, job id)
 max_attempts: 3         # `dprod recover` resubmits a failed task until this many attempts
 
@@ -164,3 +165,73 @@ stages:
         pysupera: "{pysupera_dir}"
     slurm:
       mem_per_cpu: 8G
+  goop_wire:
+    alias: 4A
+    parent: jaxtpc_wire
+    merge: 1
+    image: stage23                # has TriChroma, chroma-lar and photonlib; GOOP from {goop_dir}
+    profile: gpu
+    input_roles: [step_deposit]   # {inputs}: the task's step_deposit file
+    also_inputs: [edepsim]        # {inputs_edepsim}: its jobs' *_step.h5 (+ *_mctruth.h5 next to them)
+    pythonpath: ["{goop_dir}"]
+    env:
+      PYTHONPATH: ""
+      PYTHONNOUSERSITE: "1"       # the image's packages, not the submitter's ~/.local
+    # One output file per edep-sim job (file index = job id). Home is read-only on compute
+    # nodes, so the Triton and matplotlib caches go to the job's work directory.
+    command: >-
+      export TRITON_CACHE_DIR={workdir}/triton MPLCONFIGDIR={workdir}/mpl && cd {goop_dir} &&
+      for s in {inputs_edepsim}; do case $s in *_step.h5)
+      python3 production/run_batch.py --run-config production/configs/doraemon_wire.yml
+      --data $s {inputs}
+      --file-index-offset $(basename $s | sed -E 's/^edepsim_j0*([0-9]+)-.*/\1/')
+      --seed {stage_seed} --outdir {outdir} --dataset optical_wire || exit 1;; esac; done
+    outputs: "*/*.h5"             # sensor_optical/ -> role sensor_optical
+    id_reader: event_table        # GOOP writes an `events` table of (job_id, job_event, event_id)
+    id_reader_options: {dataset: events, job_field: job_id, event_field: job_event}
+    check_imports: [h5py, hdf5plugin, torch, chroma.triton, chroma_lar, goop]
+    provenance:
+      files:
+        run_config: "{goop_dir}/production/configs/doraemon_wire.yml"
+      software:
+        GOOP: "{goop_dir}"
+    max_concurrent: 5
+    slurm:                        # one GPU; ~12 min per 1000-event task on an H200
+      cpus_per_task: 8
+      mem: 64G
+      time: "01:00:00"
+  goop_pixel:
+    alias: 4B
+    parent: jaxtpc_pixel
+    merge: 1
+    image: stage23                # has TriChroma, chroma-lar and photonlib; GOOP from {goop_dir}
+    profile: gpu
+    input_roles: [step_deposit]   # {inputs}: the task's step_deposit file
+    also_inputs: [edepsim]        # {inputs_edepsim}: its jobs' *_step.h5 (+ *_mctruth.h5 next to them)
+    pythonpath: ["{goop_dir}"]
+    env:
+      PYTHONPATH: ""
+      PYTHONNOUSERSITE: "1"       # the image's packages, not the submitter's ~/.local
+    # One output file per edep-sim job (file index = job id). Home is read-only on compute
+    # nodes, so the Triton and matplotlib caches go to the job's work directory.
+    command: >-
+      export TRITON_CACHE_DIR={workdir}/triton MPLCONFIGDIR={workdir}/mpl && cd {goop_dir} &&
+      for s in {inputs_edepsim}; do case $s in *_step.h5)
+      python3 production/run_batch.py --run-config production/configs/doraemon_pixel.yml
+      --data $s {inputs}
+      --file-index-offset $(basename $s | sed -E 's/^edepsim_j0*([0-9]+)-.*/\1/')
+      --seed {stage_seed} --outdir {outdir} --dataset optical_pixel || exit 1;; esac; done
+    outputs: "*/*.h5"             # sensor_optical/ -> role sensor_optical
+    id_reader: event_table        # GOOP writes an `events` table of (job_id, job_event, event_id)
+    id_reader_options: {dataset: events, job_field: job_id, event_field: job_event}
+    check_imports: [h5py, hdf5plugin, torch, chroma.triton, chroma_lar, goop]
+    provenance:
+      files:
+        run_config: "{goop_dir}/production/configs/doraemon_pixel.yml"
+      software:
+        GOOP: "{goop_dir}"
+    max_concurrent: 5
+    slurm:                        # one GPU; ~12 min per 1000-event task on an H200
+      cpus_per_task: 8
+      mem: 64G
+      time: "01:00:00"

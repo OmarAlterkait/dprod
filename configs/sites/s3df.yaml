@@ -33,6 +33,7 @@ vars:
   dlpgen_dir:   /sdf/group/neutrino/kterao/sw/doraemon/src/DLPGenerator
   jaxtpc_dir:   /sdf/group/neutrino/kterao/sw/doraemon/src/JAXTPC
   pysupera_dir: /sdf/group/neutrino/kterao/sw/doraemon/src/pysupera
+  goop_dir:     /sdf/group/neutrino/kterao/sw/doraemon/src/goop
 
 # Environment inside the container, per stage name ("all" applies to every stage).
 env:

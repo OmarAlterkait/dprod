@@ -27,6 +27,7 @@ vars:
   dlpgen_dir: /global/cfs/cdirs/TODO_PROJECT/sw/DLPGenerator
   jaxtpc_dir: /global/cfs/cdirs/TODO_PROJECT/sw/JAXTPC
   pysupera_dir: /global/cfs/cdirs/TODO_PROJECT/sw/pysupera
+  goop_dir: /global/cfs/cdirs/TODO_PROJECT/sw/goop
 
 env:
   edepsim:
